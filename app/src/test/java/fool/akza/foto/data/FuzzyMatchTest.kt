@@ -86,4 +86,47 @@ class FuzzyMatchTest {
         assertEquals(listOf("kraków", "polska"), words)
         assertEquals(TokenMatch.PREFIX, matchToken("krak", words[0]))
     }
+
+    @Test
+    fun `every query word is a tag that must match`() {
+        val tags = searchWords("Canon EOS R6", ValueWeight)
+        assertEquals(scoreMatch(ValueWeight, TokenMatch.EXACT), tagScore(listOf("canon"), tags))
+        assertEquals(
+            scoreMatch(ValueWeight, TokenMatch.EXACT) * 2,
+            tagScore(listOf("canon", "eos"), tags),
+        )
+        // Adding a tag filters down: a word the file does not carry drops it.
+        assertNull(tagScore(listOf("canon", "nikon"), tags))
+        assertNull(tagScore(emptyList(), tags))
+        assertNull(tagScore(listOf("canon"), emptyList()))
+    }
+
+    @Test
+    fun `tag weights and match quality decide the rank`() {
+        // Same exact match, three sources: name beats value beats label.
+        val identity = searchWords("beach", IdentityWeight)
+        val value = searchWords("beach", ValueWeight)
+        val label = searchWords("beach", LabelWeight)
+        val identityScore = tagScore(listOf("beach"), identity)!!
+        val valueScore = tagScore(listOf("beach"), value)!!
+        val labelScore = tagScore(listOf("beach"), label)!!
+        assertTrue(identityScore > valueScore)
+        assertTrue(valueScore > labelScore)
+
+        // Match quality breaks ties in the same direction: exact > prefix > typo.
+        val words = searchWords("lighthouse", ValueWeight)
+        val exact = tagScore(listOf("lighthouse"), words)!!
+        val prefix = tagScore(listOf("lighth"), words)!!
+        val typo = tagScore(listOf("lighthosue"), words)!!
+        assertTrue(exact > prefix)
+        assertTrue(prefix > typo)
+    }
+
+    @Test
+    fun `a stronger tag lifts a file above a weaker one`() {
+        fun rank(word: SearchWord): Int =
+            tagScore(listOf("canon", "400"), listOf(word, SearchWord("400", ValueWeight)))!!
+        // Both files carry both tags; the one whose "canon" is in its name wins.
+        assertTrue(rank(SearchWord("canon", IdentityWeight)) > rank(SearchWord("canon", ValueWeight)))
+    }
 }

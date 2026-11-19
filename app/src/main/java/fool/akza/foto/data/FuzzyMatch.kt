@@ -5,6 +5,34 @@ import kotlin.math.abs
 /** How well one query token matched one indexed word, best first. */
 enum class TokenMatch { EXACT, PREFIX, FUZZY }
 
+/**
+ * One searchable word and what a match on it says about the file. Ranking is
+ * the whole point of the tag model: a name match identifies a file, a metadata
+ * value describes it, and a field label ("camera", "model") is a shape every
+ * file with a camera block shares.
+ */
+internal data class SearchWord(val word: String, val weight: Int)
+
+/** A word from the file's own identity: name, album or path. */
+internal const val IdentityWeight = 3
+
+/** A metadata value: camera model, lens, place, keyword, date, PNG text. */
+internal const val ValueWeight = 2
+
+/** A metadata field label or MIME type: shared by most files, so it ranks low. */
+internal const val LabelWeight = 1
+
+/** How much a match on a word of [weight] counts towards a file's rank. */
+internal fun scoreMatch(weight: Int, match: TokenMatch): Int = weight * when (match) {
+    TokenMatch.EXACT -> 3
+    TokenMatch.PREFIX -> 2
+    TokenMatch.FUZZY -> 1
+}
+
+/** The words plain text contributes at [weight], in order. */
+internal fun searchWords(text: String, weight: Int): List<SearchWord> =
+    tokenizeForSearch(text).map { SearchWord(it, weight) }
+
 /** Everything that isn't a letter or digit separates tokens. */
 private val SearchSeparators = Regex("[^\\p{L}\\p{N}]+")
 
@@ -44,6 +72,33 @@ internal fun matchToken(query: String, word: String): TokenMatch? {
     if (budget == 0) return null
     if (abs(word.length - query.length) > budget) return null
     return if (withinEdits(query, word, budget)) TokenMatch.FUZZY else null
+}
+
+/** The best score one query tag reaches against [words], or null when none match. */
+internal fun bestTagScore(tag: String, words: Collection<SearchWord>): Int? {
+    var best = 0
+    for (word in words) {
+        val match = matchToken(tag, word.word) ?: continue
+        val score = scoreMatch(word.weight, match)
+        if (score > best) best = score
+    }
+    return best.takeIf { it > 0 }
+}
+
+/**
+ * How strongly [tags] describe [words], or null when any tag is missing.
+ *
+ * Every query word is a tag and every tag is a filter: one word narrows the
+ * library once, a second narrows those results again. The total is what ranks
+ * the files that survive — the stronger each tag matched, the higher the file.
+ */
+internal fun tagScore(tags: List<String>, words: Collection<SearchWord>): Int? {
+    if (tags.isEmpty() || words.isEmpty()) return null
+    var total = 0
+    for (tag in tags) {
+        total += bestTagScore(tag, words) ?: return null
+    }
+    return total
 }
 
 /** True when every query token matches at least one word. */

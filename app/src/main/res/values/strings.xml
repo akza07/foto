@@ -117,12 +117,10 @@
     <!-- Search -->
     <string name="search_placeholder">Search names and metadata</string>
     <string name="search_clear">Clear</string>
-    <string name="search_hint">Searches file names and the metadata stored in your photos and videos — camera, lens, exposure, dates, place, and PNG text. Word order is free and small typos still match. Image contents and text inside the picture are not searched.</string>
-    <string name="search_scope">Matches file names and metadata across your whole library</string>
-    <string name="search_metadata_header">Found in metadata (%1$d)</string>
+    <string name="search_hint">Every word is a tag. Each word has to match — file name, camera, lens, exposure, date, place, or PNG text — so adding words narrows the results. Files whose name or metadata matches more strongly are ranked first. Word order is free and small typos still match. Image contents and text inside the picture are not searched.</string>
+    <string name="search_scope">Each word is a tag — more words narrow the list, best matches first</string>
     <string name="search_metadata_badge">Metadata</string>
     <string name="search_no_results">No file names or metadata match this search</string>
-    <string name="search_unknown_date">Unknown date</string>
 
     <!-- Info sheet -->
     <string name="info_title">Info</string>
