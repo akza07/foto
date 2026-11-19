@@ -1,13 +1,14 @@
 package fool.akza.foto.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,54 +48,54 @@ import fool.akza.foto.data.similarity.SimilarityIndexer
 import fool.akza.foto.data.thumbnails.ThumbCache
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.TextMuted
-import fool.akza.foto.ui.theme.TextPrimary
 import kotlinx.coroutines.delay
 
 private val LineShape = RoundedCornerShape(50)
 
-/** Height of the thin progress line under each loader row. */
-private val ProgressLineHeight = 3.dp
+/** Height of the thin progress line under the status row. */
+private val ProgressLineHeight = 2.dp
 
-/** Vertical breathing room inside a loader row. */
-private val RowVerticalPadding = 7.dp
+/** Vertical breathing room inside the status row. */
+private val RowVerticalPadding = 4.dp
 
 /** Horizontal inset, matching the app bar's own content inset. */
 private val RowHorizontalPadding = 20.dp
 
-/** Gap between two passes reported at the same time. */
-private val StackGap = 4.dp
-
-/** Duration of the slide/fade in when a pass starts. */
+/** Duration of the fade in when work starts. */
 private const val AppearDurationMs = 260
 
-/** Duration of the fade out when the row leaves. */
+/** Duration of the fade out when the line leaves. */
 private const val DisappearDurationMs = 140
 
-/** How long a finished pass stays up as a check before it fades away. */
-private const val CompletedHoldMs = 1_600L
+/** How long the finished check stays up before the line fades away. */
+private const val CompletedHoldMs = 1_400L
 
 /** Grace before "finished" is shown, so a hand-off between passes is not one. */
 private const val CompletedGraceMs = 300L
 
+/** One background pass as the status line reports it. */
+private data class WorkPass(
+    val label: Int,
+    val done: Int,
+    val total: Int,
+    val active: Boolean,
+)
+
 /**
- * Background work, reported from inside the app bar: one slim loader row per
- * pass — preview caching, metadata indexing (which feeds search) and similarity
- * fingerprinting.
+ * Background work, reported as a single slim status line inside the app bar:
+ * preview caching, metadata indexing (which feeds search) and similarity
+ * fingerprinting, multiplexed.
  *
- * The passes can run for a while. Floating pills over the grid turned into noise
- * and blocked the content, so the report lives in the bar now: each running pass
- * adds a slim row beneath the bar's main line — glyph, label, live count and a
- * thin progress line — inside the bar's frosted backdrop, so the grid keeps
- * scrolling underneath instead of being covered.
- *
- * Each row owns its own lifecycle: it appears when its pass starts, holds a
- * check briefly when the pass finishes (so "done" and "gave up halfway" never
- * look the same) and leaves on its own timer, so the strip shrinks pass by pass
- * rather than everything rearranging at once.
- *
- * The order follows the work: previews gate what the grid can draw, indexing
- * joins underneath them, and fingerprinting — which reads pixels rather than
- * headers, so it is the heaviest — runs last.
+ * The passes can run for a while, and the bar's job is to say "the library is
+ * still filling in" without getting in the way. So instead of one row per pass
+ * — which grew the bar by three rows and buried the top of the grid — the line
+ * shows the pass that is currently doing the gating work (previews first, then
+ * indexing, fingerprinting last) with its live count, marks any further running
+ * passes with a muted "+N more", and carries a 2dp progress line at its bottom
+ * edge. When everything goes quiet it holds a brief check, so "done" and "gave
+ * up halfway" never look alike, then fades. All text and glyphs sit in the
+ * muted colour: present, legible, but quieter than anything the bar itself
+ * shows.
  */
 @Composable
 fun BackgroundWorkIndicator(modifier: Modifier = Modifier) {
@@ -102,125 +103,129 @@ fun BackgroundWorkIndicator(modifier: Modifier = Modifier) {
     val metadata by MetadataIndexer.progress.collectAsState()
     val similarity by SimilarityIndexer.progress.collectAsState()
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(StackGap),
-    ) {
-        PassRow(
-            label = R.string.caching_previews,
-            done = thumbs.done,
-            total = thumbs.total,
-            active = thumbs.isIndexing,
-        )
-        PassRow(
-            label = R.string.indexing_metadata,
-            done = metadata.done,
-            total = metadata.total,
-            active = metadata.isIndexing,
-        )
-        PassRow(
-            label = R.string.fingerprinting_photos,
-            done = similarity.done,
-            total = similarity.total,
-            active = similarity.isIndexing,
-        )
-    }
-}
+    val passes = listOf(
+        WorkPass(R.string.caching_previews, thumbs.done, thumbs.total, thumbs.isIndexing),
+        WorkPass(R.string.indexing_metadata, metadata.done, metadata.total, metadata.isIndexing),
+        WorkPass(R.string.fingerprinting_photos, similarity.done, similarity.total, similarity.isIndexing),
+    )
+    val primary = passes.firstOrNull { it.active }
+    val extra = passes.count { it.active } - 1
 
-/**
- * One pass: a label row with a live count and a thin progress line, which
- * appears when the pass starts, holds a check when the pass finishes, and takes
- * itself out of the strip after that.
- */
-@Composable
-private fun PassRow(
-    label: Int,
-    done: Int,
-    total: Int,
-    active: Boolean,
-) {
-    // A pass that ends gets a short check instead of vanishing: "done" and
-    // "gave up halfway" must not look the same.
+    // The pass the line should keep reporting once everything goes quiet, so
+    // the finishing check names what finished rather than appearing in a void.
+    var lastPrimary by remember { mutableStateOf<WorkPass?>(null) }
     var finished by remember { mutableStateOf(false) }
-    var everRan by remember { mutableStateOf(false) }
-
-    LaunchedEffect(active) {
-        if (active) {
-            everRan = true
+    LaunchedEffect(primary) {
+        if (primary != null) {
+            lastPrimary = primary
             finished = false
-        } else if (everRan) {
-            // Starting a pass cancels this, so the grace period only elapses when
-            // nothing took over.
+        } else if (lastPrimary != null) {
+            // A pass starting cancels this, so the grace only elapses when no
+            // new pass takes over the line.
             delay(CompletedGraceMs)
             finished = true
             delay(CompletedHoldMs)
             finished = false
+            lastPrimary = null
         }
     }
+    val shown = primary ?: lastPrimary
 
-    val visible = active || finished
-    val labelRes = stringResource(label)
-    // One announcement per row: the label, the count and (while running) the
-    // implicit progress merge into a single readout instead of three.
-    val description = if (finished) {
-        stringResource(R.string.work_pass_complete, labelRes)
-    } else {
-        stringResource(R.string.work_pass_description, labelRes, done, total)
-    }
-
-    // The strip owns the vertical space: a row that is not running shrinks to
-    // nothing, so the rows below it move up instead of leaving a hole.
     AnimatedVisibility(
-        visible = visible,
+        visible = shown != null,
         enter = fadeIn(tween(AppearDurationMs)) +
             expandVertically(tween(AppearDurationMs), expandFrom = Alignment.Top),
         exit = fadeOut(tween(DisappearDurationMs)) +
             shrinkVertically(tween(DisappearDurationMs), shrinkTowards = Alignment.Top),
     ) {
-        Column(
+        if (shown != null) {
+            StatusLine(
+                pass = shown,
+                extra = if (shown.active) extra else 0,
+                finished = finished,
+            )
+        }
+    }
+}
+
+/** The single status row: glyph, label, count, "+N more", and the thin progress line. */
+@Composable
+private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
+    val labelRes = pass.label
+    val description = if (finished) {
+        stringResource(R.string.work_pass_complete, stringResource(labelRes))
+    } else {
+        stringResource(R.string.work_pass_description, stringResource(labelRes), pass.done, pass.total)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = description },
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clearAndSetSemantics { contentDescription = description },
+                .padding(horizontal = RowHorizontalPadding, vertical = RowVerticalPadding),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = RowHorizontalPadding, vertical = RowVerticalPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                when {
-                    finished -> CheckGlyph()
-                    done < total -> ProgressGlyph()
-                    // Still running with nothing left to count: wrapping up.
-                    else -> SyncGlyph()
+            // Cross-fades only when the reported pass changes; the count is
+            // outside so it keeps updating without re-running the transition.
+            AnimatedContent(
+                targetState = labelRes,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                label = "work-pass-swap",
+            ) { label ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (finished) {
+                        CheckGlyph()
+                    } else if (pass.done < pass.total) {
+                        ProgressGlyph()
+                    } else {
+                        // Still running with nothing left to count: wrapping up.
+                        SyncGlyph()
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(label),
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
                 }
-                Spacer(Modifier.width(10.dp))
+            }
+            Spacer(Modifier.width(6.dp))
+            if (!finished) {
                 Text(
-                    text = labelRes,
-                    color = TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = stringResource(R.string.caching_progress_count, done, total),
+                    text = stringResource(R.string.caching_progress_count, pass.done, pass.total),
                     color = TextMuted,
                     fontSize = 12.sp,
                     maxLines = 1,
                 )
+                if (extra > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.work_strip_extra, extra),
+                        color = TextMuted.copy(alpha = TextMuted.alpha * 0.75f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+                CheckGlyph()
             }
-            if (total > 0) {
-                ProgressLine(fraction = done.toFloat() / total)
-            }
+        }
+        if (!finished && pass.total > 0) {
+            ProgressLine(fraction = pass.done.toFloat() / pass.total)
         }
     }
 }
 
 /**
- * The thin determinate line under a row. A hand-rolled bar rather than the
- * Material indicator: the stock one draws its own stop dot and gap, which does
- * not fit a 3dp line, and the passes here are always countable.
+ * The thin determinate line under the row. Hand-rolled: the stock Material
+ * indicator draws its own stop dot and gap, which does not fit a 2dp line, and
+ * the passes here are always countable.
  */
 @Composable
 private fun ProgressLine(fraction: Float) {
@@ -237,7 +242,7 @@ private fun ProgressLine(fraction: Float) {
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .height(ProgressLineHeight)
                 .clip(LineShape)
-                .background(TextMuted),
+                .background(TextMuted.copy(alpha = TextMuted.alpha * 0.7f)),
         )
     }
 }
@@ -247,18 +252,18 @@ private fun CheckGlyph() {
     Icon(
         imageVector = Icons.Rounded.Check,
         contentDescription = null,
-        tint = TextPrimary,
-        modifier = Modifier.size(15.dp),
+        tint = TextMuted,
+        modifier = Modifier.size(12.dp),
     )
 }
 
 @Composable
 private fun ProgressGlyph() {
     CircularProgressIndicator(
-        modifier = Modifier.size(15.dp),
-        strokeWidth = 2.dp,
+        modifier = Modifier.size(12.dp),
+        strokeWidth = 1.5.dp,
         strokeCap = StrokeCap.Round,
-        color = TextPrimary,
+        color = TextMuted,
         trackColor = Border,
     )
 }
@@ -268,7 +273,7 @@ private fun SyncGlyph() {
     Icon(
         imageVector = Icons.Outlined.Sync,
         contentDescription = null,
-        tint = TextPrimary,
-        modifier = Modifier.size(15.dp),
+        tint = TextMuted,
+        modifier = Modifier.size(12.dp),
     )
 }
