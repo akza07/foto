@@ -89,8 +89,13 @@ internal fun SimilaritySection(
         SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.similarity_algorithm_title),
-            subtitle = stringResource(R.string.similarity_algorithm_subtitle),
-            trailingText = stringResource(settings.similarityAlgorithm.labelRes),
+            // Current value leads the subtitle so the title never wraps into
+            // slivers next to a long trailing value.
+            subtitle = stringResource(
+                R.string.settings_value_summary,
+                stringResource(settings.similarityAlgorithm.labelRes),
+                stringResource(R.string.similarity_algorithm_subtitle),
+            ),
             // Changing the algorithm re-groups the whole index, so the row
             // reports progress while that happens instead of appearing to do
             // nothing.
@@ -103,8 +108,11 @@ internal fun SimilaritySection(
         SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.similarity_sensitivity_title),
-            subtitle = stringResource(settings.similaritySensitivity.descriptionRes),
-            trailingText = stringResource(settings.similaritySensitivity.labelRes),
+            subtitle = stringResource(
+                R.string.settings_value_summary,
+                stringResource(settings.similaritySensitivity.labelRes),
+                stringResource(settings.similaritySensitivity.descriptionRes),
+            ),
             enabled = settings.similarityIndexing,
             onClick = { showSimilaritySensitivityDialog = true },
             icon = Icons.Outlined.Tune,
@@ -112,8 +120,11 @@ internal fun SimilaritySection(
         SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.similarity_name_format_title),
-            subtitle = stringResource(R.string.similarity_name_format_subtitle),
-            trailingText = settings.similarityNameFormat,
+            subtitle = stringResource(
+                R.string.settings_value_summary,
+                settings.similarityNameFormat,
+                stringResource(R.string.similarity_name_format_subtitle),
+            ),
             onClick = { showSimilarityNameFormatDialog = true },
             icon = Icons.Outlined.DriveFileRenameOutline,
         )

@@ -48,24 +48,35 @@ internal fun DisplaySection(
         SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.display_sort_title),
-            subtitle = stringResource(R.string.display_sort_subtitle),
-            trailingText = stringResource(settings.sortOrder.labelRes),
+            // Current value leads the subtitle so the title never competes
+            // with a cramped trailing value and wraps into slivers.
+            subtitle = stringResource(
+                R.string.settings_value_summary,
+                stringResource(settings.sortOrder.labelRes),
+                stringResource(R.string.display_sort_subtitle),
+            ),
             onClick = { showSortDialog = true },
             icon = Icons.AutoMirrored.Outlined.Sort,
         )
         SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.display_grid_title),
-            subtitle = stringResource(R.string.display_grid_subtitle),
-            trailingText = stringResource(settings.gridSize.labelRes),
+            subtitle = stringResource(
+                R.string.settings_value_summary,
+                stringResource(settings.gridSize.labelRes),
+                stringResource(R.string.display_grid_subtitle),
+            ),
             onClick = { showGridDialog = true },
             icon = Icons.Outlined.GridView,
         )
         SettingsDivider()
         SettingsActionRow(
             title = stringResource(R.string.display_selection_actions_title),
-            subtitle = stringResource(R.string.display_selection_actions_subtitle),
-            trailingText = stringResource(settings.selectionActionPlacement.labelRes),
+            subtitle = stringResource(
+                R.string.settings_value_summary,
+                stringResource(settings.selectionActionPlacement.labelRes),
+                stringResource(R.string.display_selection_actions_subtitle),
+            ),
             onClick = { showSelectionPlacementDialog = true },
             icon = Icons.Outlined.CallToAction,
         )
