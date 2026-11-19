@@ -18,7 +18,6 @@
     <string name="display_sort_subtitle">How media and folders are ordered.</string>
     <string name="display_grid_title">Grid size</string>
     <string name="display_grid_subtitle">Thumbnail density in the grid.</string>
-    <string name="section_playback">Playback</string>
     <string name="playback_loop_title">Loop videos</string>
     <string name="playback_loop_subtitle">Restart a video when it ends.</string>
     <string name="section_behavior">Behavior</string>

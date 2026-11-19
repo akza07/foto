@@ -123,6 +123,8 @@ fun SettingsDivider() {
 /**
  * Toggle row. The whole row is the touch target ([Role.Switch]); the [Switch]
  * itself is non-interactive so a tap on the title or subtitle works too.
+ * [icon] is decorative (its meaning is carried by the title), so it is hidden
+ * from the accessibility tree.
  */
 @Composable
 fun SettingsToggleRow(
@@ -130,6 +132,7 @@ fun SettingsToggleRow(
     subtitle: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector? = null,
 ) {
     Row(
         modifier = Modifier
@@ -142,6 +145,15 @@ fun SettingsToggleRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = TextMuted,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -176,8 +188,8 @@ fun SettingsToggleRow(
 
 /**
  * Clickable row for actions that are not toggles (open a sub-screen, add a
- * directory, clear the cache). Shows an optional trailing value or icon and a
- * chevron by default.
+ * directory, clear the cache). Shows an optional leading icon plus a trailing
+ * value or chevron. The icon is decorative and hidden from accessibility.
  */
 @Composable
 fun SettingsActionRow(
@@ -187,6 +199,7 @@ fun SettingsActionRow(
     enabled: Boolean = true,
     showChevron: Boolean = true,
     loading: Boolean = false,
+    icon: ImageVector? = null,
     trailingText: String? = null,
     trailingIcon: ImageVector? = null,
 ) {
@@ -197,6 +210,15 @@ fun SettingsActionRow(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = TextMuted,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

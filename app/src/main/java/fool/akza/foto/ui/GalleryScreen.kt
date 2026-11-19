@@ -127,6 +127,7 @@ import fool.akza.foto.data.DeleteResult
 import fool.akza.foto.data.GalleryEvents
 import fool.akza.foto.data.driveDeleteQueue
 import fool.akza.foto.R
+import fool.akza.foto.ui.settings.SettingsScreen
 import fool.akza.foto.data.MediaFolder
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.GallerySnapshot
