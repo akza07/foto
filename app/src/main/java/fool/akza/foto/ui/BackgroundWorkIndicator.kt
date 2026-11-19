@@ -37,9 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
@@ -96,9 +99,17 @@ private data class WorkPass(
  * up halfway" never look alike, then fades. All text and glyphs sit in the
  * muted colour: present, legible, but quieter than anything the bar itself
  * shows.
+ *
+ * The line never covers content: [onHeightChanged] reports the strip's live
+ * height — including every frame of its own expand/collapse — so the host can
+ * shift the grid's top padding down in lockstep and the content moves aside
+ * instead of being overlapped.
  */
 @Composable
-fun BackgroundWorkIndicator(modifier: Modifier = Modifier) {
+fun BackgroundWorkIndicator(
+    modifier: Modifier = Modifier,
+    onHeightChanged: (Dp) -> Unit = {},
+) {
     val thumbs by ThumbCache.progress.collectAsState()
     val metadata by MetadataIndexer.progress.collectAsState()
     val similarity by SimilarityIndexer.progress.collectAsState()
@@ -131,19 +142,31 @@ fun BackgroundWorkIndicator(modifier: Modifier = Modifier) {
     }
     val shown = primary ?: lastPrimary
 
-    AnimatedVisibility(
-        visible = shown != null,
-        enter = fadeIn(tween(AppearDurationMs)) +
-            expandVertically(tween(AppearDurationMs), expandFrom = Alignment.Top),
-        exit = fadeOut(tween(DisappearDurationMs)) +
-            shrinkVertically(tween(DisappearDurationMs), shrinkTowards = Alignment.Top),
+    // Reports the strip's live, animating height: the expand/collapse runs
+    // through this every frame, so a host that maps the value onto content
+    // padding moves its grid in lockstep with the strip instead of a step.
+    val density = LocalDensity.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+                onHeightChanged(with(density) { size.height.toDp() })
+            },
     ) {
-        if (shown != null) {
-            StatusLine(
-                pass = shown,
-                extra = if (shown.active) extra else 0,
-                finished = finished,
-            )
+        AnimatedVisibility(
+            visible = shown != null,
+            enter = fadeIn(tween(AppearDurationMs)) +
+                expandVertically(tween(AppearDurationMs), expandFrom = Alignment.Top),
+            exit = fadeOut(tween(DisappearDurationMs)) +
+                shrinkVertically(tween(DisappearDurationMs), shrinkTowards = Alignment.Top),
+        ) {
+            if (shown != null) {
+                StatusLine(
+                    pass = shown,
+                    extra = if (shown.active) extra else 0,
+                    finished = finished,
+                )
+            }
         }
     }
 }

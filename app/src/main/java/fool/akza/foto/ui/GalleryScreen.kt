@@ -1630,11 +1630,14 @@ fun GalleryScreen(
             onTileDisposed = unregisterTileRect,
             onGlideItem = glideItem,
             onGlideFolder = glideFolder,
-            // Keep the root header frosted for the viewer's whole lifetime. It is
-            // hidden behind the opaque viewer, but keeping the haze warm means the
-            // entry and exit never reveal a transparent-then-blurred header.
-            frostEnabled = (directoryStack.isEmpty() || directoryStack.size == 1 && closing) &&
-                !showSettings && !showSearch && !showInsights && !showSimilarity,
+            // Keep the root header frosted whenever the root surface is on screen
+            // — including while a full-screen panel covers it. The same reasoning
+            // as the viewer: switching the haze off the instant a panel opens
+            // pops the bar to a plain scrim mid-transition while the panel is
+            // still sliding in, so the frost stays warm and the covered state
+            // simply stops drawing new backdrop (the grid behind it is not
+            // changing while a panel owns the screen).
+            frostEnabled = directoryStack.isEmpty() || directoryStack.size == 1 && closing,
         )
 
         androidx.compose.animation.AnimatedVisibility(
@@ -2287,6 +2290,8 @@ private fun TimelineGrid(
     onItemClick: (List<MediaItem>, Int, Rect) -> Unit,
     onTilePositioned: (Uri, Rect) -> Unit,
     onTileDisposed: (Uri) -> Unit,
+    /** Live height of the background-work strip under the bar; shifts content down so it is never covered. */
+    workStripInset: Dp = 0.dp,
 ) {
     val chronological = sortOrder == MediaSort.DATE_NEWEST || sortOrder == MediaSort.DATE_OLDEST
     val entries = rememberTimelineEntries(items, chronological)
@@ -2344,7 +2349,7 @@ private fun TimelineGrid(
             },
         contentPadding = PaddingValues(
             start = 12.dp,
-            top = statusBarTop + AppBarHeight + 12.dp,
+            top = statusBarTop + AppBarHeight + 12.dp + workStripInset,
             end = 12.dp,
             bottom = if (selection.active) {
                 selectionActionPlacement.reservedEndSpace() + 12.dp +
@@ -2550,6 +2555,11 @@ private fun MainGalleryGrid(
     val glidePosition by rememberUpdatedState(glideAt)
     val glideDeselects by rememberUpdatedState(glideDeselectsAt)
 
+    // The background-work strip's live height: the grids' top padding follows
+    // it, so content shifts down while work is reported instead of being
+    // covered by the strip.
+    var workStripInset by remember { mutableStateOf(0.dp) }
+
     // The grid fills the whole screen and the header overlays it, so content
     // scrolls underneath the frosted bar (same treatment as the album view).
     FrostedHeaderScaffold(
@@ -2601,7 +2611,7 @@ private fun MainGalleryGrid(
                         }
                     }
                 }
-                BackgroundWorkIndicator()
+                BackgroundWorkIndicator(onHeightChanged = { workStripInset = it })
             }
         },
     ) { gridModifier ->
@@ -2644,6 +2654,7 @@ private fun MainGalleryGrid(
                             onItemClick = onItemClick,
                             onTilePositioned = onTilePositioned,
                             onTileDisposed = onTileDisposed,
+                            workStripInset = workStripInset,
                         )
                         // A snapshot written before the timeline preview existed
                         // (or whose preview was dropped) has no Photos items yet
@@ -2704,7 +2715,7 @@ private fun MainGalleryGrid(
                         },
                     contentPadding = PaddingValues(
                         start = 12.dp,
-                        top = statusBarTop + AppBarHeight + 12.dp,
+                        top = statusBarTop + AppBarHeight + 12.dp + workStripInset,
                         end = 12.dp,
                         bottom = if (selection.active) {
                             selectionActionPlacement.reservedEndSpace() + 12.dp +
@@ -2815,6 +2826,10 @@ private fun AlbumGrid(
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
 ) {
+
+    // The loader strip's live height: the grid's top padding follows it, so
+    // content shifts down while work is reported instead of being covered.
+    var workStripInset by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     val gridState = rememberLazyGridState()
     val glideItemState by rememberUpdatedState(onGlideItem)
@@ -2959,7 +2974,9 @@ private fun AlbumGrid(
                         },
                     contentPadding = PaddingValues(
                         start = 12.dp,
-                        top = 56.dp + 12.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                        top = 56.dp + 12.dp +
+                            WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                            workStripInset,
                         end = 12.dp,
                         bottom = if (selection.active) {
                             selectionActionPlacement.reservedEndSpace() + 12.dp +
@@ -3147,7 +3164,7 @@ private fun AlbumGrid(
                         }
                     }
                 }
-                BackgroundWorkIndicator()
+                BackgroundWorkIndicator(onHeightChanged = { workStripInset = it })
             }
         }
     }
