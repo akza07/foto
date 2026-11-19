@@ -12,7 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Compare
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
@@ -51,7 +51,7 @@ internal fun SimilaritySection(
     val scope = rememberCoroutineScope()
     var showSimilarityAlgorithmDialog by remember { mutableStateOf(false) }
     var showSimilaritySensitivityDialog by remember { mutableStateOf(false) }
-    var showSimilarityNameFormatDialog by remember { mutableStateOf(false) }
+    var showGroupPrefixDialog by remember { mutableStateOf(false) }
     var showRebuildSimilarityConfirm by remember { mutableStateOf(false) }
     var showResetExclusionsConfirm by remember { mutableStateOf(false) }
     // Similarity index summary; null while loading.
@@ -119,14 +119,13 @@ internal fun SimilaritySection(
         )
         SettingsDivider()
         SettingsActionRow(
-            title = stringResource(R.string.similarity_name_format_title),
+            title = stringResource(R.string.similarity_group_prefix_title),
             subtitle = stringResource(
-                R.string.settings_value_summary,
-                settings.similarityNameFormat,
-                stringResource(R.string.similarity_name_format_subtitle),
+                R.string.similarity_group_prefix_subtitle,
+                settings.similarityGroupFolderPrefix,
             ),
-            onClick = { showSimilarityNameFormatDialog = true },
-            icon = Icons.Outlined.DriveFileRenameOutline,
+            onClick = { showGroupPrefixDialog = true },
+            icon = Icons.Outlined.Folder,
         )
         SettingsDivider()
         SettingsActionRow(
@@ -208,13 +207,15 @@ internal fun SimilaritySection(
         )
     }
 
-    if (showSimilarityNameFormatDialog) {
-        SimilarityNameFormatDialog(
-            current = settings.similarityNameFormat,
-            onDismiss = { showSimilarityNameFormatDialog = false },
-            onSave = { format ->
-                showSimilarityNameFormatDialog = false
-                SettingsRepository.setSimilarityNameFormat(format)
+    if (showGroupPrefixDialog) {
+        GroupPrefixDialog(
+            current = settings.similarityGroupFolderPrefix,
+            onDismiss = { showGroupPrefixDialog = false },
+            onSave = { prefix ->
+                showGroupPrefixDialog = false
+                // The dialog already refuses invalid names; a false return here
+                // would mean a race with another writer, so ignore it silently.
+                SettingsRepository.setSimilarityGroupFolderPrefix(prefix)
                 onSettingsChanged()
             },
         )

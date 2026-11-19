@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.StringRes
 import fool.akza.foto.R
+import fool.akza.foto.data.similarity.GroupFolders
 import fool.akza.foto.data.similarity.SimilarityAlgorithm
-import fool.akza.foto.data.similarity.DuplicateNaming
 import fool.akza.foto.data.similarity.SimilaritySensitivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,8 +63,12 @@ data class AppSettings(
     val similaritySensitivity: SimilaritySensitivity = SimilaritySensitivity.BALANCED,
     /** Whether photo hashes are computed in the background at all. */
     val similarityIndexing: Boolean = true,
-    /** Base-name template used by "Rename & Group"; see [DuplicateNaming]. */
-    val similarityNameFormat: String = DuplicateNaming.DefaultFormat,
+    /**
+     * Folder prefix that grouped similar photos are moved into ("<prefix>-N").
+     * The library ignores every directory whose name starts with it, so grouped
+     * photos are hidden from the gallery while staying on disk.
+     */
+    val similarityGroupFolderPrefix: String = GroupFolders.DefaultPrefix,
 )
 
 object SettingsRepository {
@@ -86,7 +90,8 @@ object SettingsRepository {
     private const val KEY_SIMILARITY_ALGORITHM = "similarity_algorithm"
     private const val KEY_SIMILARITY_SENSITIVITY = "similarity_sensitivity"
     private const val KEY_SIMILARITY_INDEXING = "similarity_indexing"
-    private const val KEY_SIMILARITY_NAME_FORMAT = "similarity_name_format"
+    private const val KEY_SIMILARITY_GROUP_PREFIX = "similarity_group_prefix"
+    private const val KEY_GROUP_TREE_URIS = "group_tree_uris"
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -134,10 +139,9 @@ object SettingsRepository {
                 )
             }.getOrDefault(SimilaritySensitivity.BALANCED),
             similarityIndexing = prefs.getBoolean(KEY_SIMILARITY_INDEXING, true),
-            similarityNameFormat = prefs.getString(
-                KEY_SIMILARITY_NAME_FORMAT,
-                null,
-            )?.takeIf { DuplicateNaming.validate(it) == null } ?: DuplicateNaming.DefaultFormat,
+            similarityGroupFolderPrefix = prefs.getString(KEY_SIMILARITY_GROUP_PREFIX, null)
+                ?.trim()
+                ?.takeIf { GroupFolders.validate(it) == null } ?: GroupFolders.DefaultPrefix,
         )
     }
 
@@ -221,10 +225,18 @@ object SettingsRepository {
         setBoolean(KEY_SIMILARITY_INDEXING, value) { it.copy(similarityIndexing = value) }
     }
 
-    fun setSimilarityNameFormat(value: String) {
-        val format = value.trim()
-        if (DuplicateNaming.validate(format) != null) return
-        setString(KEY_SIMILARITY_NAME_FORMAT, format) { it.copy(similarityNameFormat = format) }
+    /**
+     * Persists the group-folder prefix. Refuses invalid names (see
+     * [GroupFolders.validate]) so a bad value can never reach the library
+     * filter; the caller reports the refusal instead of silently storing it.
+     */
+    fun setSimilarityGroupFolderPrefix(value: String): Boolean {
+        val prefix = value.trim()
+        if (GroupFolders.validate(prefix) != null) return false
+        setString(KEY_SIMILARITY_GROUP_PREFIX, prefix) {
+            it.copy(similarityGroupFolderPrefix = prefix)
+        }
+        return true
     }
 
     fun addTreeUri(uri: String) {
@@ -232,6 +244,24 @@ object SettingsRepository {
         if (uri in current) return
         val updated = current + uri
         setString(KEY_TREE_URIS, updated.joinToString("\n")) { it.copy(selectedTreeUris = updated) }
+    }
+
+    /**
+     * Persisted SAF tree grants given specifically for grouping, so moves into
+     * "<prefix>-N" folders run through the document provider without the
+     * system's per-action write consent. An access record, not a setting: the
+     * user grants once per folder and never sees a system prompt for it again.
+     */
+    fun groupTreeUris(): List<String> =
+        prefs.getString(KEY_GROUP_TREE_URIS, "")?.split("\n").orEmpty()
+            .filter { it.isNotBlank() }
+
+    fun addGroupTreeUri(uri: String) {
+        val current = groupTreeUris()
+        if (uri in current) return
+        prefs.edit()
+            .putString(KEY_GROUP_TREE_URIS, (current + uri).joinToString("\n"))
+            .apply()
     }
 
     fun removeTreeUri(uri: String) {

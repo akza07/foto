@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import android.content.IntentSender
 import fool.akza.foto.AppLog
 import fool.akza.foto.R
+import fool.akza.foto.data.similarity.GroupFolders
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -58,38 +59,6 @@ sealed interface RenameResult {
     data object Failed : RenameResult
 }
 
-/**
- * One file that was successfully renamed, with the identity it had before.
- *
- * Both halves are needed: a SAF rename hands back a *new* URI, and everything
- * keyed by the old one (viewing history, thumbnail cache, the viewer's own
- * list) has to be moved across. A MediaStore rename keeps its URI, so there the
- * pair differs only in the display name.
- */
-data class RenamedItem(val original: MediaItem, val item: MediaItem)
-
-/**
- * Outcome of a [MediaRepository.renameBatch] attempt.
- *
- * Partial by design: renaming a duplicate group touches several files and some
- * of them may be on a read-only provider, so the caller reports what actually
- * happened rather than a single boolean.
- */
-data class RenameBatchResult(
-    /** Files that were renamed, in the order they were requested. */
-    val renamed: List<RenamedItem> = emptyList(),
-    /** Files that could not be renamed, with their original identity. */
-    val failed: List<MediaItem> = emptyList(),
-    /**
-     * Set when the system wants consent before the remaining files can be
-     * written. One sender covers the whole batch, so the caller launches it once
-     * and retries only [failed].
-     */
-    val consent: IntentSender? = null,
-) {
-    val isComplete: Boolean get() = failed.isEmpty() && consent == null
-}
-
 /** Outcome of a [MediaRepository.moveTo] batch. */
 data class MoveResult(
     /** Copied and the source was removed. */
@@ -99,6 +68,27 @@ data class MoveResult(
 ) {
     val total: Int get() = moved + copiedOnly
 }
+/**
+ * Outcome of [MediaRepository.moveGroupToFolder]. Partial by design: a group can
+ * mix providers, so the caller reports what actually happened.
+ */
+data class GroupMoveResult(
+    /** Moved into the group folder (MediaStore rows relocated, SAF copies with the source deleted). */
+    val moved: List<MediaItem> = emptyList(),
+    /** Copied into the group folder but the source could not be removed. */
+    val copiedOnly: List<MediaItem> = emptyList(),
+    /** Not moved at all, with their original identity. */
+    val failed: List<MediaItem> = emptyList(),
+    /**
+     * Set when the system wants write consent before the refused MediaStore
+     * rows can be relocated. One sender covers the whole batch, so the caller
+     * launches it once and retries only [failed].
+     */
+    val consent: IntentSender? = null,
+) {
+    val isComplete: Boolean get() = failed.isEmpty() && consent == null && copiedOnly.isEmpty()
+}
+
 
 /**
  * MediaStore's `createDeleteRequest`/`createTrashRequest` only accept URIs from the
@@ -179,9 +169,14 @@ object MediaRepository {
             }
 
             val combined = safItems + mediaItems
-            val raw = combined.filterNot { isUnderNoMedia(it.canonicalDirPath(), noMediaDirs) }
-            if (raw.size != combined.size) {
-                AppLog.w("load: hid ${combined.size - raw.size} item(s) under .nomedia")
+            val noMediaFiltered = combined.filterNot { isUnderNoMedia(it.canonicalDirPath(), noMediaDirs) }
+            if (noMediaFiltered.size != combined.size) {
+                AppLog.w("load: hid ${combined.size - noMediaFiltered.size} item(s) under .nomedia")
+            }
+            // Grouped media lives in "<prefix>-N" folders on purpose; the library
+            // ignores them wherever the prefix filter is applied.
+            val raw = noMediaFiltered.filterNot {
+                isGroupedDir(it.canonicalDirPath(), settings.similarityGroupFolderPrefix)
             }
             val items = raw.filterNot { it.isExcluded(excludeUris, excludePaths) }
             if (items.size != raw.size) {
@@ -204,6 +199,7 @@ object MediaRepository {
 
             val raw = queryMedia(context)
                 .filter { item -> passesFilters(item, settings, selectedPrefixes) }
+                .filterNot { isGroupedDir(it.canonicalDirPath(), settings.similarityGroupFolderPrefix) }
             val items = raw.filterNot { it.isExcluded(excludeUris, excludePaths) }
             if (items.size != raw.size) {
                 AppLog.w("load: excluded ${raw.size - items.size} suppressed uri(s)")
@@ -709,56 +705,6 @@ object MediaRepository {
         }
     }
 
-    /**
-     * Renames several files in one go — the duplicate-group action, which has to
-     * give a whole burst the same predefined name.
-     *
-     * Walks [renames] with [rename] so the SAF and MediaStore paths stay in one
-     * place, then asks for consent **once** for everything that was refused: a
-     * group of six photos would otherwise raise six consecutive system dialogs.
-     * Files already renamed are reported, so retrying after consent only revisits
-     * what failed.
-     */
-    suspend fun renameBatch(
-        context: Context,
-        renames: List<Pair<MediaItem, String>>,
-    ): RenameBatchResult = withContext(Dispatchers.IO) {
-        val renamed = ArrayList<RenamedItem>(renames.size)
-        val failed = ArrayList<MediaItem>()
-        var needsConsent = false
-
-        for ((item, newName) in renames) {
-            when (val result = rename(context, item, newName)) {
-                is RenameResult.Renamed -> renamed += RenamedItem(item, result.item)
-                is RenameResult.Consent -> {
-                    needsConsent = true
-                    failed += item
-                }
-                RenameResult.Failed -> failed += item
-            }
-        }
-
-        if (!needsConsent || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            return@withContext RenameBatchResult(renamed = renamed, failed = failed)
-        }
-
-        // One write request for the whole set of MediaStore files that are still
-        // pending. SAF documents are excluded: they need no consent and would
-        // make createWriteRequest throw.
-        val pendingUris = failed
-            .filter { !DocumentsContract.isDocumentUri(context, it.uri) }
-            .map { if (it.id != 0L) mediaCollectionUri(it.isVideo, it.id) else it.uri }
-            .distinct()
-        if (pendingUris.isEmpty()) {
-            return@withContext RenameBatchResult(renamed = renamed, failed = failed)
-        }
-
-        val sender = runCatching {
-            MediaStore.createWriteRequest(context.contentResolver, pendingUris).intentSender
-        }.getOrNull()
-
-        RenameBatchResult(renamed = renamed, failed = failed, consent = sender)
-    }
 
     /** Removes the media item from the gallery. */
     suspend fun delete(context: Context, item: MediaItem): DeleteResult =
@@ -831,6 +777,247 @@ object MediaRepository {
             }
             MoveResult(moved, copiedOnly)
         }
+
+    /**
+     * Moves a whole duplicate group into a sibling directory named [folderName]
+     * under the best (first) item's parent. Grouped media is hidden from the
+     * gallery by the prefix filter in [load], so this is the "stash the
+     * duplicates away" action — nothing is deleted.
+     *
+     * MediaStore rows relocate with a RELATIVE_PATH update (the platform moves
+     * the row and the bytes); SAF items are copied into the created directory
+     * document and the source deleted, exactly like [moveTo]. A mixed group is
+     * fine: the folder lives under the best item's parent and every member
+     * lands there. One write-consent request covers the refused MediaStore rows.
+     *
+     * [treeGrant], when it covers an item's parent, routes that item through the
+     * document provider instead: a persisted SAF grant writes directly, with no
+     * per-action system consent, and the moved copies become app-owned so any
+     * future action on them is prompt-free too. Items outside the grant keep the
+     * MediaStore route.
+     */
+    suspend fun moveGroupToFolder(
+        context: Context,
+        items: List<MediaItem>,
+        folderName: String,
+        treeGrant: Uri? = null,
+    ): GroupMoveResult = withContext(Dispatchers.IO) {
+        val best = items.firstOrNull()
+            ?: return@withContext GroupMoveResult()
+        val moved = ArrayList<MediaItem>()
+        val copiedOnly = ArrayList<MediaItem>()
+        val failed = ArrayList<MediaItem>()
+        val consentItems = ArrayList<MediaItem>()
+        var api29Consent: IntentSender? = null
+
+        // The folder lives under the best item's parent, so the group stays
+        // together even when its members come from different directories.
+        val mediaStoreTarget = best.relativePath
+            ?.trimEnd('/')
+            ?.let { dir -> if (dir.isBlank()) "$folderName/" else "$dir/$folderName/" }
+
+        // Directory documents, created once per parent kind (unique name if the
+        // provider refuses the exact one). SAF items land under the best item's
+        // own tree; grant-covered MediaStore items land under the granted tree —
+        // the two only differ when a group mixes sources, and the folder name
+        // keeps them a pair either way.
+        var safDir: Uri? = null
+        var grantDir: Uri? = null
+        val grantRelPath = treeGrant?.let { treeUriToRelativePath(context, it.toString()) }
+
+        fun createDirUnder(parent: Uri): Uri? = runCatching {
+            createUniqueDocument(folderName) { name ->
+                runCatching {
+                    DocumentsContract.createDocument(
+                        context.contentResolver,
+                        parent,
+                        DocumentsContract.Document.MIME_TYPE_DIR,
+                        name,
+                    )
+                }.getOrNull()
+            }
+        }.onFailure { e -> AppLog.w("similarity: couldn't create group folder", e) }
+            .getOrNull()
+
+        /** True when [treeGrant] covers [item]'s parent directory. */
+        fun coveredByGrant(item: MediaItem): Boolean {
+            if (treeGrant == null || grantRelPath == null) return false
+            if (item.safTreeUri != null) return false
+            val dir = item.canonicalDirPath()?.trim('/') ?: return false
+            return grantRelPath.isBlank() || dir.startsWith(grantRelPath.trim('/'), ignoreCase = true)
+        }
+
+        /** The parent document under the grant for an item's own directory. */
+        fun grantParentDoc(item: MediaItem): Uri? = runCatching {
+            val treeDocId = DocumentsContract.getTreeDocumentId(treeGrant)
+            val volume = treeDocId.substringBefore(":", "")
+            val dir = item.canonicalDirPath()?.trim('/') ?: return@runCatching null
+            val docId = if (volume.isEmpty()) treeDocId else "$volume:$dir"
+            DocumentsContract.buildDocumentUriUsingTree(treeGrant, docId)
+        }.getOrNull()
+
+        if (items.any { it.safTreeUri != null }) {
+            safDir = runCatching {
+                val tree = Uri.parse(best.safTreeUri)
+                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, best.bucketId)
+                createDirUnder(parent)
+            }.getOrNull()
+        }
+        if (treeGrant != null && items.any { coveredByGrant(it) }) {
+            // The grant route uses each item's own parent so a cross-parent
+            // group stays in place; the common single-parent case shares one
+            // directory because every item resolves to the same document.
+            var created: Uri? = null
+            for (item in items) {
+                if (!coveredByGrant(item)) continue
+                val parent = grantParentDoc(item) ?: continue
+                if (created == null) created = createDirUnder(parent)
+                if (created == null) break
+            }
+            grantDir = created
+        }
+
+        for (item in items) {
+            if (item.safTreeUri != null) {
+                val dir = safDir
+                if (dir == null) {
+                    failed += item
+                    continue
+                }
+                try {
+                    if (createAndCopy(context, item, dir)) {
+                        if (deleteSource(context, item)) moved += item else copiedOnly += item
+                    } else {
+                        failed += item
+                    }
+                } catch (e: Exception) {
+                    AppLog.w("similarity: group move failed for ${item.uri}", e)
+                    failed += item
+                }
+            } else if (coveredByGrant(item) && grantDir != null) {
+                try {
+                    if (createAndCopy(context, item, grantDir)) {
+                        if (deleteSource(context, item)) moved += item else copiedOnly += item
+                    } else {
+                        failed += item
+                    }
+                } catch (e: Exception) {
+                    AppLog.w("similarity: group move failed for ${item.uri}", e)
+                    failed += item
+                }
+            } else {
+                if (mediaStoreTarget == null) {
+                    failed += item
+                    continue
+                }
+                try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreTarget)
+                    }
+                    val uri = if (item.id != 0L) mediaCollectionUri(item.isVideo, item.id) else item.uri
+                    if (context.contentResolver.update(uri, values, null, null) > 0) {
+                        moved += item
+                    } else {
+                        failed += item
+                    }
+                } catch (e: android.app.RecoverableSecurityException) {
+                    // API 29: the provider hands back the exact consent intent.
+                    consentItems += item
+                    if (api29Consent == null) api29Consent = e.userAction.actionIntent.intentSender
+                } catch (e: SecurityException) {
+                    // API 30+: consent is obtained via one createWriteRequest below.
+                    consentItems += item
+                } catch (e: Exception) {
+                    AppLog.w("similarity: group move failed for ${item.uri}", e)
+                    failed += item
+                }
+            }
+        }
+
+        // API 30+ prefers one createWriteRequest for the whole set: the
+        // per-item RecoverableSecurityException sender is legacy, and some
+        // providers hand one back that resolves to an instant cancel instead
+        // of a dialog. API 29 has no batch request, so the first item's sender
+        // stands in for the set there.
+        var consent: IntentSender? = null
+        if (consentItems.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val pendingUris = consentItems
+                .filter { !DocumentsContract.isDocumentUri(context, it.uri) }
+                .map { if (it.id != 0L) mediaCollectionUri(it.isVideo, it.id) else it.uri }
+                .distinct()
+            if (pendingUris.isNotEmpty()) {
+                consent = runCatching {
+                    MediaStore.createWriteRequest(context.contentResolver, pendingUris).intentSender
+                }.getOrNull()
+            }
+        }
+        if (consent == null) consent = api29Consent
+        failed += consentItems
+
+        GroupMoveResult(
+            moved = moved,
+            copiedOnly = copiedOnly,
+            failed = failed,
+            consent = consent,
+        )
+    }
+
+    /**
+     * The next free "<prefix>-N" number under [best]'s parent: one more than the
+     * highest existing sibling, 1 when none exist. Sibling names come from the
+     * provider rather than the filtered library, so folders already hidden by
+     * the group-prefix filter still count and numbering never collides.
+     */
+    suspend fun nextGroupFolderNumber(
+        context: Context,
+        best: MediaItem,
+        prefix: String,
+    ): Int = withContext(Dispatchers.IO) {
+        var max = 0
+        if (best.safTreeUri != null) {
+            runCatching {
+                val tree = Uri.parse(best.safTreeUri)
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, best.bucketId)
+                context.contentResolver.query(
+                    children,
+                    arrayOf(
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    ),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(1) != DocumentsContract.Document.MIME_TYPE_DIR) continue
+                        max = maxOf(max, GroupFolders.folderNumber(cursor.getString(0) ?: "", prefix) ?: 0)
+                    }
+                }
+            }.onFailure { e -> AppLog.w("similarity: couldn't list group folders", e) }
+        } else {
+            runCatching {
+                val parent = best.relativePath.orEmpty()
+                val pattern = escapeLikePath(parent + prefix) + "%"
+                context.contentResolver.query(
+                    MediaStore.Files.getContentUri("external"),
+                    arrayOf(MediaStore.Files.FileColumns.RELATIVE_PATH),
+                    "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'",
+                    arrayOf(pattern),
+                    null,
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val dir = cursor.getString(0)?.trim('/') ?: continue
+                        max = maxOf(max, GroupFolders.folderNumber(dir.substringAfterLast('/'), prefix) ?: 0)
+                    }
+                }
+            }.onFailure { e -> AppLog.w("similarity: couldn't list group folders", e) }
+        }
+        max + 1
+    }
+
+    /** Escapes SQL LIKE wildcards so a path's own `%`/`_` characters can't broaden the match. */
+    private fun escapeLikePath(value: String): String =
+        value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     /**
      * Deletes the source of a move. SAF items delete through the document

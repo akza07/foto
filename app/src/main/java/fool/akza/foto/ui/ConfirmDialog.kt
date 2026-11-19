@@ -291,6 +291,8 @@ internal fun ConfirmDialog(
     icon: ImageVector? = null,
     badge: String? = null,
     badgeIcon: ImageVector? = null,
+    /** Negative-action label; null uses the shared "Cancel". */
+    cancelLabel: String? = null,
 ) {
     val symbol = icon ?: if (destructive) Icons.Outlined.DeleteOutline else Icons.Outlined.Info
     val symbolTint = if (destructive) DeleteRed else TextPrimary
@@ -377,7 +379,7 @@ internal fun ConfirmDialog(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     DialogButton(
-                        label = stringResource(R.string.action_cancel),
+                        label = cancelLabel ?: stringResource(R.string.action_cancel),
                         onClick = onDismiss,
                         filled = false,
                         destructive = false,

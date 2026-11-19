@@ -272,6 +272,19 @@ internal fun isUnderNoMedia(dir: String?, markers: Set<String>): Boolean {
     return markers.any { m -> m.isEmpty() || dir == m || dir.startsWith("$m/") }
 }
 
+/**
+ * True when any directory segment of [dirPath] starts with the group-folder
+ * prefix: media moved into a "<prefix>-N" folder by the similarity screen is
+ * stashed out of the gallery, so those directories are ignored wherever media
+ * is filtered. Segment-aware: "Pictures/Group-1" matches the prefix "Group",
+ * "Pictures/Grouping" does not, and neither does a file merely named like the
+ * prefix. Case-insensitive so changing the folder's case never unhides it.
+ */
+internal fun isGroupedDir(dirPath: String?, prefix: String): Boolean {
+    if (dirPath.isNullOrBlank() || prefix.isBlank()) return false
+    return dirPath.trim('/').split('/').any { it.startsWith(prefix, ignoreCase = true) }
+}
+
 
 /** Latest activity timestamp for a media item: whichever of added/modified is newer. */
 /**

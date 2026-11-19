@@ -2,6 +2,7 @@ package fool.akza.foto.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -67,8 +68,12 @@ private val RowHorizontalPadding = 20.dp
 /** Duration of the fade in when work starts. */
 private const val AppearDurationMs = 260
 
-/** Duration of the fade out when the line leaves. */
-private const val DisappearDurationMs = 140
+/**
+ * Duration of the fade out when the line leaves. Deliberately eased and a
+ * touch slower than a plain flick: the grids' top padding tracks the strip
+ * frame by frame, so this is also how long the content takes to settle back.
+ */
+private const val DisappearDurationMs = 220
 
 /** How long the finished check stays up before the line fades away. */
 private const val CompletedHoldMs = 1_400L
@@ -157,8 +162,11 @@ fun BackgroundWorkIndicator(
             visible = shown != null,
             enter = fadeIn(tween(AppearDurationMs)) +
                 expandVertically(tween(AppearDurationMs), expandFrom = Alignment.Top),
-            exit = fadeOut(tween(DisappearDurationMs)) +
-                shrinkVertically(tween(DisappearDurationMs), shrinkTowards = Alignment.Top),
+            exit = fadeOut(tween(DisappearDurationMs, easing = FastOutSlowInEasing)) +
+                shrinkVertically(
+                    tween(DisappearDurationMs, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.Top,
+                ),
         ) {
             if (shown != null) {
                 StatusLine(
@@ -217,29 +225,43 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
                     )
                 }
             }
-            Spacer(Modifier.width(6.dp))
-            if (!finished) {
-                Text(
-                    text = stringResource(R.string.caching_progress_count, pass.done, pass.total),
-                    color = TextMuted,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                )
-                if (extra > 0) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.work_strip_extra, extra),
-                        color = TextMuted.copy(alpha = TextMuted.alpha * 0.75f),
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                    )
+            Spacer(Modifier.weight(1f))
+            // The finishing hand-off cross-fades — count and "+N more" dissolve
+            // while the check takes the far edge — so "done" arrives as a settle
+            // rather than a flick.
+            AnimatedContent(
+                targetState = finished,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                label = "work-finished-swap",
+            ) { isFinished ->
+                if (isFinished) {
+                    CheckGlyph()
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.caching_progress_count, pass.done, pass.total),
+                            color = TextMuted,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                        )
+                        if (extra > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.work_strip_extra, extra),
+                                color = TextMuted.copy(alpha = TextMuted.alpha * 0.75f),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
-            } else {
-                Spacer(Modifier.weight(1f))
-                CheckGlyph()
             }
         }
-        if (!finished && pass.total > 0) {
+        AnimatedVisibility(
+            visible = !finished && pass.total > 0,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+        ) {
             ProgressLine(fraction = pass.done.toFloat() / pass.total)
         }
     }

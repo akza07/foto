@@ -53,6 +53,9 @@ object SimilarityStore {
         /** The group was renamed to the predefined duplicate name. */
         RENAMED("renamed"),
 
+        /** The group was moved into its "<prefix>-N" folder; the library's prefix filter hides it. */
+        GROUPED("grouped"),
+
         /** Duplicates were deleted and this is the copy that was kept. */
         KEPT("kept"),
     }

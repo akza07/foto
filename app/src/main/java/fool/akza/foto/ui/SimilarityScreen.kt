@@ -35,8 +35,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.rounded.Check
@@ -73,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
-import fool.akza.foto.data.similarity.DuplicateNaming
 import fool.akza.foto.data.similarity.SimilarityGroup
 import fool.akza.foto.data.similarity.SimilarityIndex
 import fool.akza.foto.data.similarity.SimilarityIndexer
@@ -126,7 +125,7 @@ internal fun SimilarityScreen(
     onBack: () -> Unit,
     onOpen: (List<MediaItem>, Int) -> Unit,
     onKeepBest: (SimilarityGroup) -> Unit,
-    onRenameGroup: (SimilarityGroup, List<String>) -> Unit,
+    onGroupFolder: (SimilarityGroup) -> Unit,
     onNotSimilar: (SimilarityGroup) -> Unit,
     onOpenSettings: () -> Unit,
     onThumbPositioned: (Uri, Rect) -> Unit,
@@ -142,7 +141,10 @@ internal fun SimilarityScreen(
     // The group *and* its 1-based position in the list: the position is part of
     // the predefined name, so it has to be captured where the row is drawn.
     var keepTarget by remember { mutableStateOf<SimilarityGroup?>(null) }
-    var renameTarget by remember { mutableStateOf<Pair<Int, SimilarityGroup>?>(null) }
+    // Grouping is not destructive, but it does move files: the gate is the
+    // app's own card — one line, consequence badge — and nothing else stands
+    // between the tap and the move (a granted folder needs no system prompt).
+    var groupTarget by remember { mutableStateOf<SimilarityGroup?>(null) }
 
     val algorithm = settings.similarityAlgorithm
     val sensitivity = settings.similaritySensitivity
@@ -232,7 +234,7 @@ internal fun SimilarityScreen(
                         groupIndex = index + 1,
                         onOpen = onOpen,
                         onKeepBest = { keepTarget = group },
-                        onRename = { renameTarget = (index + 1) to group },
+                        onGroupFolder = { groupTarget = group },
                         onNotSimilar = { onNotSimilar(group) },
                         onThumbPositioned = onThumbPositioned,
                         onThumbDisposed = onThumbDisposed,
@@ -283,28 +285,24 @@ internal fun SimilarityScreen(
         )
     }
 
-    renameTarget?.let { (groupIndex, group) ->
-        val names = remember(groupIndex, group, settings.similarityNameFormat) {
-            val dateMillis = group.best.dateTaken.takeIf { it > 0L } ?: group.best.dateAdded
-            group.items.mapIndexed { memberIndex, item ->
-                DuplicateNaming.groupName(
-                    format = settings.similarityNameFormat,
-                    dateMillis = dateMillis,
-                    groupIndex = groupIndex,
-                    memberIndex = memberIndex + 1,
-                    extension = DuplicateNaming.extensionOf(item.displayName),
-                )
-            }
-        }
-        SimilarityRenameDialog(
-            format = settings.similarityNameFormat,
-            group = group,
-            groupIndex = groupIndex,
-            onDismiss = { renameTarget = null },
+    // The app's own gate: single-line message, consequence badge, frosted
+    // backdrop — the system consent only ever appears when the folder has no
+    // access grant, and the offer to grant it lives one screen up.
+    groupTarget?.let { group ->
+        ConfirmDialog(
+            title = stringResource(R.string.similarity_group_confirm_title, group.size),
+            message = stringResource(
+                R.string.similarity_group_confirm_message,
+                settings.similarityGroupFolderPrefix,
+            ),
+            badge = stringResource(R.string.similarity_group_confirm_badge),
+            confirmLabel = stringResource(R.string.similarity_action_group_folder),
+            destructive = false,
             onConfirm = {
-                renameTarget = null
-                onRenameGroup(group, names)
+                groupTarget = null
+                onGroupFolder(group)
             },
+            onDismiss = { groupTarget = null },
         )
     }
 }
@@ -412,7 +410,7 @@ private fun SimilarityGroupCard(
     groupIndex: Int,
     onOpen: (List<MediaItem>, Int) -> Unit,
     onKeepBest: () -> Unit,
-    onRename: () -> Unit,
+    onGroupFolder: () -> Unit,
     onNotSimilar: () -> Unit,
     onThumbPositioned: (Uri, Rect) -> Unit,
     onThumbDisposed: (Uri) -> Unit,
@@ -504,12 +502,12 @@ private fun SimilarityGroupCard(
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = Border)
             Spacer(Modifier.height(12.dp))
 
-            // FlowRow rather than a horizontal scroller: an off-screen action is
-            // an action most people never discover. All three wrap into view.
-            FlowRow(
+            // One row, three equal shares: the actions line up edge to edge
+            // instead of wrapping raggedly, and the labels stay terse — the icon
+            // and the accessibility description carry the detail.
+            Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 GroupAction(
                     text = stringResource(R.string.similarity_action_keep_best),
@@ -520,13 +518,15 @@ private fun SimilarityGroupCard(
                         count - 1,
                     ),
                     onClick = onKeepBest,
+                    modifier = Modifier.weight(1f),
                 )
                 GroupAction(
-                    text = stringResource(R.string.similarity_action_rename_group),
-                    icon = Icons.Outlined.DriveFileRenameOutline,
+                    text = stringResource(R.string.similarity_action_group),
+                    icon = Icons.Outlined.CreateNewFolder,
                     style = GroupActionStyle.PRIMARY,
-                    description = stringResource(R.string.similarity_rename_description),
-                    onClick = onRename,
+                    description = stringResource(R.string.similarity_group_folder_description),
+                    onClick = onGroupFolder,
+                    modifier = Modifier.weight(1f),
                 )
                 GroupAction(
                     text = stringResource(R.string.similarity_action_not_similar),
@@ -534,6 +534,7 @@ private fun SimilarityGroupCard(
                     style = GroupActionStyle.NEUTRAL,
                     description = stringResource(R.string.similarity_not_similar_description),
                     onClick = onNotSimilar,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -640,6 +641,7 @@ private fun GroupAction(
     style: GroupActionStyle,
     description: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val foreground = when (style) {
         GroupActionStyle.DESTRUCTIVE -> DeleteRed
@@ -660,29 +662,39 @@ private fun GroupAction(
         shape = CircleShape,
         color = background,
         border = outline?.let { BorderStroke(1.dp, it) },
-        modifier = Modifier
+        modifier = modifier
             .heightIn(min = 48.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Centred content: the actions share one row at equal widths, so the
+        // icon + label sit in the middle of each share instead of clinging to
+        // the left edge the way a wrapped pill would.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = foreground,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = text,
-                color = foreground,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = foreground,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = text,
+                    color = foreground,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -693,122 +705,6 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-/**
- * Rename preview. The pattern itself is not editable here — it lives in
- * Settings — so the user only has to recognise that the group will share a name
- * and stay together, and can follow the link to change it.
- */
-@Composable
-private fun SimilarityRenameDialog(
-    format: String,
-    group: SimilarityGroup,
-    groupIndex: Int,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    val dateMillis = group.best.dateTaken.takeIf { it > 0L } ?: group.best.dateAdded
-    val preview = DuplicateNaming.preview(
-        format = format,
-        dateMillis = dateMillis,
-        groupIndex = groupIndex,
-        memberCount = group.size,
-        extensions = group.items.map { DuplicateNaming.extensionOf(it.displayName) },
-    )
-
-    AnimatedDialog(onDismiss = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 32.dp),
-            shape = SimilarityCardShape,
-            color = ThemeSurface,
-            border = BorderStroke(1.dp, Border),
-            shadowElevation = 0.dp,
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                Text(
-                    text = stringResource(R.string.similarity_rename_dialog_title),
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.similarity_rename_dialog_message),
-                    color = TextMuted,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                )
-                Spacer(Modifier.height(16.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = AmoledBlack,
-                    border = BorderStroke(1.dp, Border),
-                ) {
-                    Text(
-                        text = preview,
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
-                }
-
-                Spacer(Modifier.height(20.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    DialogAction(
-                        label = stringResource(R.string.action_cancel),
-                        primary = false,
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                    )
-                    DialogAction(
-                        label = stringResource(R.string.similarity_rename_confirm),
-                        primary = true,
-                        onClick = onConfirm,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Dialog button, matching the shape and weights used by the other modals. */
-@Composable
-private fun DialogAction(
-    label: String,
-    primary: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(
-                role = Role.Button,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
-        shape = RoundedCornerShape(10.dp),
-        color = if (primary) TextPrimary else Color.Transparent,
-        border = if (primary) null else BorderStroke(1.dp, Border),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = if (primary) AmoledBlack else TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
 
 @Composable
 private fun EmptySimilarity(
