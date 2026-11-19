@@ -615,6 +615,12 @@ fun GalleryScreen(
             .distinctBy { it.uri }
         allItems = loaded
         ThumbCache.enqueueAllIfMissing(loaded.take(CACHE_WARM_CAP))
+        // Blurhash placeholders for the rest of the library (the warm pass above
+        // already derives one per item it touches): each is a small JPEG read
+        // plus a 4×3 transform, so the pass runs in parallel batches and
+        // finishes long before the user scrolls to an album. Tiles that still
+        // beat it ask for their own (see `Thumb`).
+        ThumbCache.enqueuePlaceholders(loaded.drop(CACHE_WARM_CAP))
 
         // Keep the metadata search index in step with the library. Incremental
         // and throttled: only files whose stamp changed are read. A provisional

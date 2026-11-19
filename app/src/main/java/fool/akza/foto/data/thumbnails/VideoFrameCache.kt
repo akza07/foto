@@ -100,6 +100,14 @@ object VideoFrameCache {
         }
     }
 
+    /**
+     * The persisted poster file for [uri], or null when none was written. Lets
+     * derived caches (the blurhash placeholder) read the poster at their own
+     * sample size instead of decoding the full bitmap.
+     */
+    fun posterFile(context: Context, uri: Uri): File? =
+        posterFile(dirFor(context, uri)).takeIf { it.isFile && it.length() > 0L }
+
     /** Loads the cached poster, or null if missing/corrupt. */
     fun load(context: Context, uri: Uri): Bitmap? {
         val f = posterFile(dirFor(context, uri))
