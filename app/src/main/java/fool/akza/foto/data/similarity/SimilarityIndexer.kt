@@ -8,9 +8,7 @@ import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.previewStamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -86,7 +84,20 @@ object SimilarityIndexer {
         items: List<MediaItem>,
         complete: Boolean = true,
     ): Int = mutex.withLock {
-        withContext(Dispatchers.IO) { index(context, items, complete) }
+        withContext(Dispatchers.IO) {
+            try {
+                index(context, items, complete)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A pass is derived, best-effort work. Nothing it does is worth
+                // taking the app down for: an unexpected provider error inside a
+                // LaunchedEffect would otherwise crash the process on launch.
+                AppLog.w("similarity: indexing pass failed", e)
+                _progress.value = Progress()
+                0
+            }
+        }
     }
 
     /**
@@ -127,32 +138,38 @@ object SimilarityIndexer {
         val done = AtomicInteger(0)
         val parallelism = MinParallelism.coerceAtMost(pending.size)
 
+        // Workers flush their own batches under a write lock instead of feeding a
+        // single writer over a channel. The channel version had a fatal shape: the
+        // results channel had to be closed after the readers finished and before
+        // the writer was awaited, and closing it in a `finally` while readers were
+        // still draining the input queue threw ClosedSendChannelException inside a
+        // LaunchedEffect — which crashes the process. There is no channel to close
+        // here, so the failure mode cannot exist, and the code is shorter.
+        val total = pending.size
         coroutineScope {
-            val results = Channel<SimilarityStore.Entry>(capacity = WriteBatchSize * 2)
-            val writer = async(Dispatchers.IO) {
-                drain(context, results, pending.size, done)
-            }
-            try {
-                val queue = Channel<MediaItem>(capacity = parallelism * 2)
-                repeat(parallelism) {
-                    launch(Dispatchers.IO) {
-                        for (item in queue) {
-                            currentCoroutineContext().ensureActive()
-                            val signature = readSignature(context, item)
-                            if (signature != null) {
-                                results.send(
-                                    SimilarityStore.Entry(item.uri.toString(), signature),
-                                )
-                            }
+            val writeLock = Mutex()
+            val queue = Channel<MediaItem>(capacity = parallelism * 2)
+            repeat(parallelism) {
+                launch(Dispatchers.IO) {
+                    val batch = ArrayList<SimilarityStore.Entry>(WriteBatchSize)
+                    var lastPublish = 0L
+                    for (item in queue) {
+                        currentCoroutineContext().ensureActive()
+                        val signature = readSignature(context, item)
+                        if (signature != null) {
+                            batch += SimilarityStore.Entry(item.uri.toString(), signature)
+                        }
+                        if (batch.size >= WriteBatchSize) {
+                            lastPublish = flush(
+                                context, batch, writeLock, total, done, lastPublish,
+                            )
                         }
                     }
+                    flush(context, batch, writeLock, total, done, lastPublish)
                 }
-                for (item in pending) queue.send(item)
-                queue.close()
-            } finally {
-                results.close()
             }
-            writer.await()
+            for (item in pending) queue.send(item)
+            queue.close()
         }
 
         if (shouldPrune(complete, images.size)) {
@@ -164,31 +181,26 @@ object SimilarityIndexer {
     }
 
     /**
-     * Commits finished signatures in batches and publishes progress. One writer
-     * keeps SQLite single-writer semantics explicit instead of relying on locks.
+     * Commits one worker's batch and publishes progress.
+     *
+     * The write lock is what keeps SQLite work explicit rather than relying on
+     * the connection pool to serialise it; it is held for a batch, never for a
+     * decode, so the readers keep the CPU.
      */
-    private suspend fun drain(
+    private suspend fun flush(
         context: Context,
-        results: ReceiveChannel<SimilarityStore.Entry>,
+        batch: MutableList<SimilarityStore.Entry>,
+        writeLock: Mutex,
         total: Int,
         done: AtomicInteger,
-    ) {
-        val batch = ArrayList<SimilarityStore.Entry>(WriteBatchSize)
-        var lastPublish = 0L
-        for (entry in results) {
-            batch += entry
-            if (batch.size >= WriteBatchSize) {
-                SimilarityStore.upsertAll(context, batch)
-                done.addAndGet(batch.size)
-                batch.clear()
-                lastPublish = publish(total, done.get(), lastPublish)
-            }
-        }
-        if (batch.isNotEmpty()) {
-            SimilarityStore.upsertAll(context, batch)
-            done.addAndGet(batch.size)
-        }
-        publish(total, done.get(), 0L)
+        lastPublish: Long,
+    ): Long {
+        if (batch.isEmpty()) return lastPublish
+        val entries = ArrayList(batch)
+        batch.clear()
+        writeLock.withLock { SimilarityStore.upsertAll(context, entries) }
+        done.addAndGet(entries.size)
+        return publish(total, done.get(), lastPublish)
     }
 
     private fun publish(total: Int, done: Int, lastPublish: Long): Long {

@@ -135,6 +135,7 @@ import fool.akza.foto.data.buildDirectoryHierarchy
 import fool.akza.foto.data.isExcluded
 import fool.akza.foto.data.MetadataIndexer
 import fool.akza.foto.data.MetadataStore
+import fool.akza.foto.data.RenameBatchResult
 import fool.akza.foto.data.RenameResult
 import fool.akza.foto.data.PrivateTrash
 import fool.akza.foto.data.SettingsRepository
@@ -1167,6 +1168,12 @@ fun GalleryScreen(
         busyMessage = UiText.Res(R.string.similarity_action_rename_group)
         val result = try {
             MediaRepository.renameBatch(context, items.zip(names))
+        } catch (e: Exception) {
+            // A provider that throws instead of returning Failed must not take the
+            // app down: this runs from a composition-scoped coroutine, where an
+            // uncaught exception is a crash.
+            AppLog.w("similarity: group rename failed", e)
+            RenameBatchResult(failed = items)
         } finally {
             busyMessage = null
         }

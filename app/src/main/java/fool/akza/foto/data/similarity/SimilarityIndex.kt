@@ -1,8 +1,10 @@
 package fool.akza.foto.data.similarity
 
 import android.content.Context
+import fool.akza.foto.AppLog
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.canonicalPath
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -58,6 +60,11 @@ object SimilarityIndex {
      * dropped before grouping, which is what keeps them from ever resurfacing as
      * candidates. Excluding a whole group therefore removes it from this list on
      * the next load, without touching the stored hashes.
+     *
+     * Never throws. It runs inside `LaunchedEffect`s on two screens, where an
+     * exception is an app crash rather than a failed request, and everything here
+     * is a derived view that can simply be shown empty and re-derived on the next
+     * index change.
      */
     suspend fun snapshot(
         context: Context,
@@ -65,8 +72,24 @@ object SimilarityIndex {
         algorithm: SimilarityAlgorithm,
         sensitivity: SimilaritySensitivity,
     ): SimilaritySnapshot = withContext(Dispatchers.IO) {
+        try {
+            buildSnapshot(context, items, algorithm, sensitivity)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("similarity: building the snapshot failed", e)
+            SimilaritySnapshot(emptyList(), 0)
+        }
+    }
+
+    private suspend fun buildSnapshot(
+        context: Context,
+        items: List<MediaItem>,
+        algorithm: SimilarityAlgorithm,
+        sensitivity: SimilaritySensitivity,
+    ): SimilaritySnapshot {
         val signatures = SimilarityStore.signatures(context)
-        if (signatures.isEmpty()) return@withContext SimilaritySnapshot(emptyList(), 0)
+        if (signatures.isEmpty()) return SimilaritySnapshot(emptyList(), 0)
         val exclusions = SimilarityStore.exclusions(context)
 
         val byUri = HashMap<String, MediaItem>(items.size)
@@ -97,24 +120,10 @@ object SimilarityIndex {
             else SimilarityGroup(items = resolved, matchPercent = group.matchPercent)
         }
 
-        SimilaritySnapshot(
+        return SimilaritySnapshot(
             groups = groups,
             indexedPhotos = candidates.size,
             truncated = grouped.truncated,
         )
     }
-
-    /**
-     * Number of groups only, for the Albums smart tile.
-     *
-     * Shares [snapshot]'s pipeline rather than counting rows in SQL: "how many
-     * groups" is a property of the hashes and the current settings, not of the
-     * table, so there is nothing cheaper that would still be correct.
-     */
-    suspend fun groupCount(
-        context: Context,
-        items: List<MediaItem>,
-        algorithm: SimilarityAlgorithm,
-        sensitivity: SimilaritySensitivity,
-    ): Int = snapshot(context, items, algorithm, sensitivity).groups.size
 }

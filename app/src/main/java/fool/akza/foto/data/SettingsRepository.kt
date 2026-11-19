@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.annotation.StringRes
 import fool.akza.foto.R
 import fool.akza.foto.data.similarity.SimilarityAlgorithm
+import fool.akza.foto.data.similarity.DuplicateNaming
 import fool.akza.foto.data.similarity.SimilaritySensitivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +63,8 @@ data class AppSettings(
     val similaritySensitivity: SimilaritySensitivity = SimilaritySensitivity.BALANCED,
     /** Whether photo hashes are computed in the background at all. */
     val similarityIndexing: Boolean = true,
+    /** Base-name template used by "Rename & Group"; see [DuplicateNaming]. */
+    val similarityNameFormat: String = DuplicateNaming.DefaultFormat,
 )
 
 object SettingsRepository {
@@ -83,6 +86,7 @@ object SettingsRepository {
     private const val KEY_SIMILARITY_ALGORITHM = "similarity_algorithm"
     private const val KEY_SIMILARITY_SENSITIVITY = "similarity_sensitivity"
     private const val KEY_SIMILARITY_INDEXING = "similarity_indexing"
+    private const val KEY_SIMILARITY_NAME_FORMAT = "similarity_name_format"
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -130,6 +134,10 @@ object SettingsRepository {
                 )
             }.getOrDefault(SimilaritySensitivity.BALANCED),
             similarityIndexing = prefs.getBoolean(KEY_SIMILARITY_INDEXING, true),
+            similarityNameFormat = prefs.getString(
+                KEY_SIMILARITY_NAME_FORMAT,
+                null,
+            )?.takeIf { DuplicateNaming.validate(it) == null } ?: DuplicateNaming.DefaultFormat,
         )
     }
 
@@ -211,6 +219,12 @@ object SettingsRepository {
 
     fun setSimilarityIndexing(value: Boolean) {
         setBoolean(KEY_SIMILARITY_INDEXING, value) { it.copy(similarityIndexing = value) }
+    }
+
+    fun setSimilarityNameFormat(value: String) {
+        val format = value.trim()
+        if (DuplicateNaming.validate(format) != null) return
+        setString(KEY_SIMILARITY_NAME_FORMAT, format) { it.copy(similarityNameFormat = format) }
     }
 
     fun addTreeUri(uri: String) {

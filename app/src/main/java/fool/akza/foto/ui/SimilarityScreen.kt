@@ -258,10 +258,11 @@ internal fun SimilarityScreen(
     }
 
     renameTarget?.let { (groupIndex, group) ->
-        val names = remember(groupIndex, group) {
+        val names = remember(groupIndex, group, settings.similarityNameFormat) {
             val dateMillis = group.best.dateTaken.takeIf { it > 0L } ?: group.best.dateAdded
             group.items.mapIndexed { memberIndex, item ->
                 DuplicateNaming.groupName(
+                    format = settings.similarityNameFormat,
                     dateMillis = dateMillis,
                     groupIndex = groupIndex,
                     memberIndex = memberIndex + 1,
@@ -270,6 +271,7 @@ internal fun SimilarityScreen(
             }
         }
         SimilarityRenameDialog(
+            format = settings.similarityNameFormat,
             group = group,
             groupIndex = groupIndex,
             onDismiss = { renameTarget = null },
@@ -479,11 +481,13 @@ private fun GroupAction(text: String, onClick: () -> Unit) {
 }
 
 /**
- * Rename preview. Nothing is editable: the pattern is predefined, so the user
- * only has to recognise that the group will share a name and stay together.
+ * Rename preview. The pattern itself is not editable here — it lives in
+ * Settings — so the user only has to recognise that the group will share a name
+ * and stay together, and can follow the link to change it.
  */
 @Composable
 private fun SimilarityRenameDialog(
+    format: String,
     group: SimilarityGroup,
     groupIndex: Int,
     onDismiss: () -> Unit,
@@ -491,6 +495,7 @@ private fun SimilarityRenameDialog(
 ) {
     val dateMillis = group.best.dateTaken.takeIf { it > 0L } ?: group.best.dateAdded
     val preview = DuplicateNaming.preview(
+        format = format,
         dateMillis = dateMillis,
         groupIndex = groupIndex,
         memberCount = group.size,
