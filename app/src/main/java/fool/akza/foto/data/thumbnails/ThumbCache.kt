@@ -16,6 +16,7 @@ import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.previewStamp
 import java.io.File
 import okio.Path.Companion.toOkioPath
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,7 +27,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Owns the singleton Coil [ImageLoader] configured with a persistent on-disk
@@ -65,6 +71,27 @@ object ThumbCache {
      * frame bitmap, so this is bounded by memory rather than throughput.
      */
     private const val VideoWorkers = 2
+
+    /**
+     * Blurhash placeholders at once during the backfill pass. A placeholder is
+     * one small JPEG read plus a 4×3 transform (no full-size decode), so it is
+     * I/O bound and finishes quickly — running wider than the thumbnail pool is
+     * what makes the whole library's placeholders land in a second or two.
+     */
+    private val PlaceholderWorkers = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+
+    /** Items handed to the backfill queue at a time, bounding bursty memory. */
+    private const val PlaceholderBatch = 32
+
+    /**
+     * On-demand placeholder derivations at once (a tile that has no placeholder
+     * asks for one). Bounded well below the batch pool so scrolling never turns
+     * into a decode storm that competes with the thumbnails themselves.
+     */
+    private const val OnDemandPlaceholderSlots = 2
+
+    /** Longest edge decoded when a placeholder has to come from an original. */
+    private const val PlaceholderSourceEdgePx = 64
 
     /** Long-edge target (px) for grid tiles. Drives Coil's `.size(...)` hint. */
     const val THUMB_LONG_EDGE_PX = 320
@@ -105,8 +132,28 @@ object ThumbCache {
     private val _progress = MutableStateFlow(Progress())
     val progress: StateFlow<Progress> = _progress.asStateFlow()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+            // Every task here is derived cache work; a failure must degrade to a
+            // cache miss, never take the process down through an uncaught throw.
+            AppLog.w("thumbnails: background task failed", e)
+        },
+    )
     private var diskCache: DiskCache? = null
+
+    /** Placeholder keys with a derivation in flight, so scroll doesn't repeat it. */
+    private val placeholderInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * True while an [enqueuePlaceholders] pass is walking the library. The gallery
+     * calls that on every content change; without this, overlapping passes would
+     * re-derive the same keys and duplicate thumbnail decodes for no gain (the
+     * running pass plus the warm pass cover the library).
+     */
+    private val blurhashPassRunning = AtomicBoolean(false)
+
+    /** Caps concurrent on-demand placeholder work (see [OnDemandPlaceholderSlots]). */
+    private val placeholderSlots = Semaphore(OnDemandPlaceholderSlots)
 
     /**
      * Builds the Coil [ImageLoader] singleton with a persistent disk cache and
@@ -148,20 +195,33 @@ object ThumbCache {
 
         initialized = true
         shutdown = false
+
+        // Read the persisted blurhashes so the first tiles that compose can
+        // paint a blurred photo instead of a black tile. Fire-and-forget and
+        // batched inside the store: it finishes within a frame or two of the
+        // first grid, and a tile that beats it shimmers for that moment only.
+        scope.launch { BlurHashStore.preload(app) }
     }
 
     fun shutdown() {
         if (!initialized) return
         shutdown = true
+        // Placeholder work is derived, so dropping it costs only a recompute;
+        // clearing the in-flight set is what stops a cancelled derivation from
+        // leaving a key permanently "in progress" for the rest of the process.
+        placeholderInFlight.clear()
+        blurhashPassRunning.set(false)
+        BlurHashStore.abortPreload()
         scope.coroutineContext[Job]?.let { job ->
             job.children.forEach { it.cancel() }
         }
     }
 
     /**
-     * Returns the total on-disk size in bytes of the caches (Coil image_cache
-     * + our thumb_cache + video poster frames). Walks the actual directories
-     * because Coil's DiskLruCache.size() under-reports after a restart.
+     * Returns the total on-disk size in bytes of the caches (Coil image_cache,
+     * our thumb_cache + video poster frames, and the blurhash sidecars). Walks
+     * the actual directories because Coil's DiskLruCache.size() under-reports
+     * after a restart.
      */
     fun totalCacheBytes(): Long {
         val app = appContext ?: return 0L
@@ -176,7 +236,7 @@ object ThumbCache {
             )
             dirs.sumOf { dir ->
                 dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            }
+            } + BlurHashStore.totalBytes(app)
         } catch (_: Exception) {
             0L
         }
@@ -208,6 +268,7 @@ object ThumbCache {
             val ctx = appContext
             if (ctx != null) {
                 SingletonImageLoader.get(ctx).memoryCache?.clear()
+                BlurHashStore.clear(ctx)
             }
         } catch (_: Exception) {
         }
@@ -217,6 +278,7 @@ object ThumbCache {
             pendingDone = 0
             _progress.value = Progress()
         }
+        placeholderInFlight.clear()
         _generation.value += 1
     }
 
@@ -237,6 +299,10 @@ object ThumbCache {
         }
         val ctx = appContext
         if (ctx != null) {
+            // The blurhash sidecar is keyed like the thumbnail it describes, so
+            // it goes away with it — a file re-created at the same URI must not
+            // show the deleted photo's colors.
+            keys.forEach { key -> BlurHashStore.evict(ctx, key) }
             // Coil's disk cache can still hold an entry for the deleted URI
             // (the video-frame fallback and legacy covers used URI-based keys),
             // and a process restart would not clear it. Drop it here.
@@ -374,13 +440,219 @@ object ThumbCache {
     }
 
     /**
+     * Backfills blurhash placeholders for [items] in parallel batches.
+     *
+     * Tiles draw a blurred version of their photo until the thumbnail arrives,
+     * but that needs a hash *before* the tile is composed — which is what this
+     * pass produces. It never decodes an original: the hash is derived from the
+     * thumbnail (or video poster) already on disk, so the cost is a small JPEG
+     * read plus a 4×3 transform. Uncached items get theirs from the decode that
+     * produces the thumbnail, and on-screen tiles ask for one individually via
+     * [ensurePlaceholder].
+     *
+     * Batched and bounded rather than one coroutine per item: a library of a few
+     * thousand photos would otherwise queue thousands of chips and finish slower
+     * than the screen scrolls. This is derived, cosmetic work and deliberately
+     * does not drive the "caching previews" pill.
+     */
+    fun enqueuePlaceholders(items: List<MediaItem>) {
+        if (shutdown || !initialized) return
+        val ctx = appContext ?: return
+        if (items.isEmpty()) return
+        // One pass at a time: a library reload during a running pass finds it
+        // covering the same files, and the items it misses are handled by the
+        // decode that produces their thumbnail (or by their tile asking).
+        if (!blurhashPassRunning.compareAndSet(false, true)) return
+
+        scope.launch {
+            try {
+                val startedAt = System.currentTimeMillis()
+                val derived = AtomicInteger(0)
+                val queue = Channel<List<MediaItem>>(capacity = PlaceholderWorkers * 2)
+                val workers = List(PlaceholderWorkers) {
+                    launch(Dispatchers.IO) {
+                        for (batch in queue) {
+                            for (item in batch) {
+                                if (shutdown) return@launch
+                                val key = keyFor(item)
+                                if (BlurHashStore.get(key) != null) continue
+                                if (derivePlaceholder(ctx, item, key, allowSourceDecode = false)) {
+                                    derived.incrementAndGet()
+                                }
+                            }
+                        }
+                    }
+                }
+                try {
+                    val seen = HashSet<Uri>()
+                    var batch = ArrayList<MediaItem>(PlaceholderBatch)
+                    for (item in items) {
+                        if (!seen.add(item.uri)) continue
+                        batch.add(item)
+                        if (batch.size >= PlaceholderBatch) {
+                            queue.send(batch)
+                            batch = ArrayList(PlaceholderBatch)
+                        }
+                    }
+                    if (batch.isNotEmpty()) queue.send(batch)
+                } finally {
+                    queue.close()
+                }
+                workers.forEach { it.join() }
+                AppLog.d(
+                    "blurhash: derived ${derived.get()} placeholders from " +
+                        "${items.size} items in ${System.currentTimeMillis() - startedAt}ms " +
+                        "at $PlaceholderWorkers workers",
+                )
+            } finally {
+                blurhashPassRunning.set(false)
+            }
+        }
+    }
+
+    /**
+     * Derives the placeholder for one visible tile, if it doesn't have one yet.
+     *
+     * This is the scroll-time path: the item may not be inside the warm window
+     * (or may never have been decoded), so it is allowed to sample the original
+     * at [PlaceholderSourceEdgePx] — a cheap read that buys a colored tile in
+     * tens of milliseconds instead of a black one until the 320px thumbnail
+     * lands. Bounded and deduplicated; a no-op once the hash exists.
+     */
+    fun ensurePlaceholder(item: MediaItem) {
+        if (shutdown || !initialized) return
+        val ctx = appContext ?: return
+        val key = keyFor(item)
+        if (BlurHashStore.get(key) != null) return
+        if (!placeholderInFlight.add(key)) return
+        scope.launch {
+            try {
+                placeholderSlots.withPermit {
+                    if (BlurHashStore.get(key) == null) {
+                        derivePlaceholder(ctx, item, key, allowSourceDecode = true)
+                    }
+                }
+            } finally {
+                placeholderInFlight.remove(key)
+            }
+        }
+    }
+
+    /**
+     * Stores a placeholder derived from a bitmap a caller has already decoded
+     * (the video poster path), so no second read of the file is needed.
+     */
+    suspend fun persistPlaceholder(item: MediaItem, bitmap: android.graphics.Bitmap) {
+        if (shutdown || !initialized) return
+        val ctx = appContext ?: return
+        withContext(Dispatchers.IO) {
+            val hash = BlurHashBitmaps.encode(bitmap) ?: return@withContext
+            BlurHashStore.put(ctx, keyFor(item), hash)
+        }
+    }
+
+    /**
+     * Produces and persists the placeholder for [item] unless it already exists.
+     * Prefers the persisted thumbnail/poster (a small, already-decoded artifact)
+     * and only falls back to the original when [allowSourceDecode] is set.
+     */
+    private suspend fun derivePlaceholder(
+        ctx: Context,
+        item: MediaItem,
+        key: String,
+        allowSourceDecode: Boolean,
+    ): Boolean {
+        if (BlurHashStore.get(key) != null) return true
+        val artifact = if (item.isVideo) {
+            VideoFrameCache.posterFile(ctx, item.uri)
+        } else {
+            thumbFile(key).takeIf { it.isFile && it.length() > 0L }
+        }
+        var hash = artifact?.let { decodeAndEncode(it) }
+        if (hash == null && allowSourceDecode) hash = decodeSourceAndEncode(ctx, item)
+        if (hash == null) return false
+        // The cache can be evicted while a derivation is in flight (delete, or
+        // Settings → clear). Re-check the artifact so a thumbnail that is gone by
+        // now doesn't get its sidecar written back after the eviction.
+        if (artifact != null && !artifact.isFile) return false
+        return BlurHashStore.put(ctx, key, hash)
+    }
+
+    /** Reads [file] at placeholder scale and encodes it; null when unreadable. */
+    private fun decodeAndEncode(file: File): String? = try {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, PlaceholderSourceEdgePx)
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        }
+        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath, options)
+        if (bitmap == null) {
+            null
+        } else {
+            try {
+                BlurHashBitmaps.encode(bitmap)
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Samples an original (MediaStore or SAF) at placeholder scale and encodes it. */
+    private fun decodeSourceAndEncode(ctx: Context, item: MediaItem): String? {
+        if (item.isVideo) return null
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(item.uri)?.use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val options = android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, PlaceholderSourceEdgePx)
+                inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+            }
+            val bitmap = ctx.contentResolver.openInputStream(item.uri)?.use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream, null, options)
+            } ?: return null
+            try {
+                BlurHashBitmaps.encode(bitmap)
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Power of two that keeps the longest edge within [target]. */
+    private fun sampleSize(width: Int, height: Int, target: Int): Int {
+        var sample = 1
+        var longest = maxOf(width, height)
+        while (longest / 2 >= target) {
+            longest /= 2
+            sample *= 2
+        }
+        return sample
+    }
+
+    /**
      * One worker of the warm pass. The on-disk freshness check happens here, in
      * parallel with the decodes, and only real work bumps the progress totals.
      */
     private suspend fun warmFrom(queue: ReceiveChannel<MediaItem>, ctx: Context) {
         for (item in queue) {
             val key = keyFor(item)
-            if (isAlreadyCached(ctx, item, key)) continue
+            if (isAlreadyCached(ctx, item, key)) {
+                // The thumbnail already exists, so the only thing left is its
+                // blurhash placeholder (a library warmed before this cache
+                // existed); deriving it here keeps the pass parallel.
+                if (BlurHashStore.get(key) == null) {
+                    derivePlaceholder(ctx, item, key, allowSourceDecode = false)
+                }
+                continue
+            }
             bumpTotal()
             try {
                 produce(ctx, item, key, loader = null)
@@ -425,12 +697,12 @@ object ThumbCache {
     ) {
         try {
             if (item.isVideo) {
-                extractAndSavePoster(ctx, item)
+                extractAndSavePoster(ctx, item, key)
             } else {
                 val request = buildRequest(ctx, item, key, animated = false, targetSize = THUMB_LONG_EDGE_PX)
                 val result = (loader ?: SingletonImageLoader.get(ctx)).execute(request)
                 val persisted = if (result is coil3.request.SuccessResult) {
-                    persistThumbnail(key, result.image)
+                    persistThumbnail(ctx, key, result.image)
                 } else {
                     false
                 }
@@ -455,8 +727,12 @@ object ThumbCache {
      * extractor never upscales (a 640px video stores a 640px poster and is
      * still fresh). Failures are marked so the warm pass skips — and doesn't
      * re-count — unreadable videos for a day.
+     *
+     * The poster also yields the tile's blurhash placeholder: it is already
+     * decoded, so the transform costs nothing extra and the tile has something
+     * to paint from the first frame on.
      */
-    private suspend fun extractAndSavePoster(ctx: Context, item: MediaItem) {
+    private suspend fun extractAndSavePoster(ctx: Context, item: MediaItem, key: String) {
         val edge = VideoPosterExtractor.POSTER_LONG_EDGE
         val stamp = item.previewStamp()
         if (VideoFrameCache.hasFreshPoster(ctx, item.uri, stamp)) return
@@ -472,6 +748,8 @@ object ThumbCache {
             // Extraction worked but persistence didn't (disk full, I/O error);
             // same accounting consequence as a failed extraction.
             VideoFrameCache.markFailed(ctx, item.uri, stamp)
+        } else {
+            BlurHashBitmaps.encode(poster)?.let { hash -> BlurHashStore.put(ctx, key, hash) }
         }
     }
 
@@ -528,8 +806,13 @@ object ThumbCache {
      * sources to disk, so this is what makes thumbnails survive restarts.
      * Returns true only if a thumbnail is now readable on disk; on success any
      * stale failure marker for [key] is removed.
+     *
+     * The same bitmap yields the tile's blurhash placeholder: the thumbnail is
+     * already decoded at tile size, so the 32px downscale + 4×3 transform is
+     * negligible next to the JPEG encode that just happened, and the tile is
+     * painted from the first frame of the next visit.
      */
-    private fun persistThumbnail(key: String, image: coil3.Image): Boolean {
+    private fun persistThumbnail(ctx: Context, key: String, image: coil3.Image): Boolean {
         val target = thumbFile(key)
         val tmp = File(target.parentFile, "$key.jpg.tmp")
         try {
@@ -541,6 +824,7 @@ object ThumbCache {
                 try { target.delete() } catch (_: Exception) {}
                 if (tmp.renameTo(target)) {
                     try { failureFile(key).delete() } catch (_: Exception) {}
+                    BlurHashBitmaps.encode(bitmap)?.let { hash -> BlurHashStore.put(ctx, key, hash) }
                     return true
                 }
             }

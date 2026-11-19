@@ -186,7 +186,9 @@ No custom font family; system default with Material3 defaults. Exact usages:
 ### 4.8 Thumbnail & shimmer
 
 - Images: center-crop; animated GIF/WebP plays inline. Video tiles/posters: fast frame-0 poster, crossfades 120ms when async loads.
-- While loading (not error, not cached): shimmer — linear gradient `[base60%, base, base60%]`, 400px bright band sweeping horizontally, 1200ms linear infinite. Base `#09090B` (images) / `#18181B` (video posters).
+- **Loading placeholder is a BlurHash of the photo**, not a black tile: a 4×3-component hash (~28 chars, reference-compatible) decoded to a 48px blurred still and stretched over the tile, with a low-alpha 1600ms sweep on top so it still reads as loading. The tile crossfades to the real thumbnail over 140ms. Video tiles use the poster's hash the same way. Once the thumbnail is on screen the sweep stops and the blurred still stays as a static backdrop (no infinite animation under a loaded tile).
+- Placeholder lookup is memory-only during composition; the hash is persisted beside the thumbnail cache (`filesDir/blur_cache/<key>.bh`), written when a thumbnail/poster is decoded and backfilled for the rest of the library in parallel batches, so a cold grid paints colors on its first frame. A tile with no hash yet shimmers for the moment it takes to derive one.
+- While loading (no placeholder available yet): shimmer — linear gradient `[base60%, base, base60%]`, 400px bright band sweeping horizontally, 1200ms linear infinite. Base `#09090B` (images) / `#18181B` (video posters).
 - Error / empty slot: `EmptyPreview` — `#18181B` 12dp (0dp in viewer) + centered `BrokenImage` outlined icon muted at 32% size.
 
 ### 4.9 Video badge

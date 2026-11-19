@@ -7,7 +7,6 @@ import android.util.Size
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -24,6 +23,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.previewStamp
+import fool.akza.foto.data.thumbnails.BlurHashStore
 import fool.akza.foto.data.thumbnails.ThumbCache
 import fool.akza.foto.data.thumbnails.VideoFrameCache
 import fool.akza.foto.data.thumbnails.VideoPosterExtractor
@@ -175,6 +175,18 @@ fun VideoPosterThumb(
     var posterNeedsFadeIn by remember(item.uri, stamp, generation) { mutableStateOf(poster == null) }
     var needCoilFallback by remember(item.uri, stamp, generation) { mutableStateOf(false) }
 
+    // Blurhash placeholder: the poster file also describes the video's colors, so
+    // the tile paints a blurred still instead of a black rectangle until the
+    // poster itself is decoded. Lookup is in-memory only (safe during composition).
+    val placeholderGeneration by BlurHashStore.version.collectAsState()
+    val placeholderKey = remember(item.uri, stamp) { ThumbCache.keyFor(item) }
+    val placeholder = remember(placeholderKey, placeholderGeneration, generation) {
+        BlurHashStore.get(placeholderKey)
+    }
+    LaunchedEffect(placeholderKey, placeholder) {
+        if (placeholder == null) ThumbCache.ensurePlaceholder(item)
+    }
+
     LaunchedEffect(item.uri, stamp, generation) {
         val loaded = resolvePoster(context, item)
         if (loaded != null) {
@@ -184,6 +196,10 @@ fun VideoPosterThumb(
                 VideoFrameCache.save(context, item.uri, loaded, stamp)
             }
             poster = loaded
+            // The bitmap is already decoded, so the placeholder is free — but
+            // after the poster is on screen, so the first frame is not delayed
+            // by the sidecar write.
+            ThumbCache.persistPlaceholder(item, loaded)
         } else {
             needCoilFallback = true
         }
@@ -199,40 +215,60 @@ fun VideoPosterThumb(
         }
         val painter = coil3.compose.rememberAsyncImagePainter(model = model)
         val state by painter.state.collectAsState()
-        if (state is AsyncImagePainter.State.Success) {
-            Image(
-                painter = painter,
-                contentDescription = null,
-                contentScale = contentScale,
-                modifier = modifier,
+        val ready = state is AsyncImagePainter.State.Success
+        Box(modifier) {
+            // Blurred still (or shimmer) underneath, so the frame fades in over
+            // the video's own colors instead of over an empty tile.
+            BlurHashPlaceholder(
+                hash = placeholder,
+                modifier = Modifier.fillMaxSize(),
+                base = EmptySurface,
+                animated = !ready,
             )
-        } else {
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .background(EmptySurface),
-            )
+            if (ready) {
+                Image(
+                    painter = painter,
+                    contentDescription = null,
+                    contentScale = contentScale,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         return
     }
 
     val b = poster
-    if (b != null) {
-        // Fade in when the bitmap arrived after composition (no sync cache hit);
-        // draws at full alpha when seeded synchronously from memory.
-        val fadeIn = remember(b) { Animatable(if (posterNeedsFadeIn) 0f else 1f) }
-        LaunchedEffect(b) {
-            if (posterNeedsFadeIn) fadeIn.animateTo(1f, tween(120))
+    // True once the poster's cross-fade finished; the placeholder is then dead
+    // weight and is dropped (it is only needed underneath the fade).
+    var posterOpaque by remember(item.uri, stamp, generation) { mutableStateOf(false) }
+    Box(modifier) {
+        if (!posterOpaque) {
+            // Static backdrop once the poster exists: the cross-fade then runs over
+            // the video's own colors, and no sweep is left animating under a loaded
+            // tile.
+            BlurHashPlaceholder(
+                hash = placeholder,
+                modifier = Modifier.fillMaxSize(),
+                base = EmptySurface,
+                animated = b == null,
+            )
         }
-        Image(
-            bitmap = b.asImageBitmap(),
-            contentDescription = null,
-            contentScale = contentScale,
-            modifier = modifier.graphicsLayer { alpha = fadeIn.value },
-        )
-    } else {
-        // Decode in-flight: subtle shimmer, consistent with image tiles —
-        // only visible for cold, unwarmed videos (the AoT pass prevents this).
-        SkeletonShimmer(modifier = modifier, base = EmptySurface)
+        if (b != null) {
+            // Fade in when the bitmap arrived after composition (no sync cache hit);
+            // draws at full alpha when seeded synchronously from memory.
+            val fadeIn = remember(b) { Animatable(if (posterNeedsFadeIn) 0f else 1f) }
+            LaunchedEffect(b) {
+                if (posterNeedsFadeIn) fadeIn.animateTo(1f, tween(120))
+                posterOpaque = true
+            }
+            Image(
+                bitmap = b.asImageBitmap(),
+                contentDescription = null,
+                contentScale = contentScale,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = fadeIn.value },
+            )
+        }
     }
 }
