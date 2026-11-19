@@ -11,6 +11,15 @@ val Surface = Color(0xFF09090B)
 // Slightly lifted card surface for list rows that need separation from AMOLED black.
 val RaisedSurface = Color(0xFF111113)
 val Border = Color(0xFF27272A)
+/**
+ * Outline for interactive controls (buttons, chips, tappable thumbnails).
+ *
+ * [Border] is deliberately subtle and works for dividers and card edges, but at
+ * ~1.4:1 against [Surface] it is invisible as a control boundary. Interactive
+ * boundaries need ~3:1 non-text contrast so a button reads as a button without
+ * relying on colour or a hover state.
+ */
+val ControlBorder = Color(0xFF6B6B73)
 val TextPrimary = Color(0xFFFAFAFA)
 val TextMuted = Color(0xFFA1A1AA)
 // Lifted zinc-900 surface for tiles/viewer pages that have no preview to show,

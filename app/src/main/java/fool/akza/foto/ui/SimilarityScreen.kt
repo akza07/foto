@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,17 +17,25 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FilterNone
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +53,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -68,6 +76,9 @@ import fool.akza.foto.data.similarity.SimilarityStore
 import fool.akza.foto.data.SettingsRepository
 import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.Border
+import fool.akza.foto.ui.theme.ControlBorder
+import fool.akza.foto.ui.theme.DeleteRed
+import fool.akza.foto.ui.theme.EmptySurface
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
@@ -111,6 +122,7 @@ internal fun SimilarityScreen(
     onKeepBest: (SimilarityGroup) -> Unit,
     onRenameGroup: (SimilarityGroup, List<String>) -> Unit,
     onNotSimilar: (SimilarityGroup) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
     val settings by SettingsRepository.settings.collectAsState()
@@ -160,8 +172,8 @@ internal fun SimilarityScreen(
                 Text(
                     text = stringResource(algorithm.descriptionRes),
                     color = TextMuted,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp),
                 )
             }
@@ -171,6 +183,8 @@ internal fun SimilarityScreen(
                     EmptySimilarity(
                         title = stringResource(R.string.similarity_empty_disabled_title),
                         body = stringResource(R.string.similarity_empty_disabled_body),
+                        actionLabel = stringResource(R.string.similarity_empty_settings_action),
+                        onAction = onOpenSettings,
                     )
                 }
 
@@ -297,45 +311,89 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: Boo
         modifier = Modifier.fillMaxWidth(),
         shape = SimilarityCardShape,
         color = ThemeSurface,
-        border = BorderStroke(1.dp, Border),
+        border = BorderStroke(1.dp, ControlBorder),
         shadowElevation = 0.dp,
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Text(
-                text = pluralStringResource(R.plurals.similarity_group_count, groups, groups),
-                color = TextPrimary,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = stringResource(
-                    R.string.similarity_summary,
-                    pluralStringResource(
-                        R.plurals.similarity_photo_count,
-                        duplicates,
-                        duplicates,
+        Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // An icon well gives the headline something to anchor to. A bare
+            // large number on a dark card reads as an unlabelled stat.
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(EmptySurface)
+                    .border(1.dp, ControlBorder, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = TextPrimary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.similarity_group_count,
+                        groups,
+                        groups,
                     ),
-                    pluralStringResource(R.plurals.similarity_group_count, groups, groups),
-                ),
-                color = TextMuted,
-                fontSize = 13.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (isIndexing) {
-                    stringResource(R.string.similarity_tile_scanning)
+                    color = TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(
+                        R.string.similarity_summary,
+                        pluralStringResource(
+                            R.plurals.similarity_photo_count,
+                            duplicates,
+                            duplicates,
+                        ),
+                        pluralStringResource(R.plurals.similarity_group_count, groups, groups),
+                    ),
+                    color = TextMuted,
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                if (isIndexing) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = TextPrimary,
+                            trackColor = Border,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.similarity_tile_scanning),
+                            color = TextMuted,
+                            fontSize = 13.sp,
+                        )
+                    }
                 } else {
-                    pluralStringResource(R.plurals.similarity_indexed_photos, indexed, indexed)
-                },
-                color = TextMuted,
-                fontSize = 12.sp,
-            )
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.similarity_indexed_photos,
+                            indexed,
+                            indexed,
+                        ),
+                        color = TextMuted,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
         }
     }
 }
 
-/** One duplicate group: its photos, the best copy marked, and the actions. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SimilarityGroupCard(
     group: SimilarityGroup,
@@ -345,75 +403,120 @@ private fun SimilarityGroupCard(
     onRename: () -> Unit,
     onNotSimilar: () -> Unit,
 ) {
+    val count = group.size
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = SimilarityCardShape,
         color = ThemeSurface,
-        border = BorderStroke(1.dp, Border),
+        border = BorderStroke(1.dp, ControlBorder),
         shadowElevation = 0.dp,
     ) {
-        Column(modifier = Modifier.padding(vertical = 14.dp)) {
+        Column(modifier = Modifier.padding(vertical = 16.dp)) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.similarity_group_label, groupIndex),
                     color = TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = stringResource(
-                        R.string.similarity_group_meta,
-                        pluralStringResource(
-                            R.plurals.similarity_photo_count,
-                            group.size,
-                            group.size,
-                        ),
-                        group.matchPercent,
-                    ),
-                    color = TextMuted,
-                    fontSize = 12.sp,
+                // Filled chip, not just muted text: the closest match is the
+                // reason this group exists and should read at a glance.
+                val matchDescription = stringResource(
+                    R.string.similarity_match_description,
+                    group.matchPercent,
                 )
+                Surface(
+                    shape = CircleShape,
+                    color = EmptySurface,
+                    border = BorderStroke(1.dp, ControlBorder),
+                    modifier = Modifier.semantics {
+                        contentDescription = matchDescription
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.similarity_match_chip, group.matchPercent),
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(
+                    R.string.similarity_group_hint,
+                    pluralStringResource(R.plurals.similarity_photo_count, count, count),
+                ),
+                color = TextMuted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
 
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+            Spacer(Modifier.height(12.dp))
+
+            FlowRow(
+                modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 group.items.forEachIndexed { index, item ->
                     GroupThumb(
                         item = item,
                         isBest = index == 0,
+                        position = index + 1,
+                        total = count,
                         onClick = { onOpen(group.items, index) },
                     )
                 }
             }
 
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = Border)
             Spacer(Modifier.height(12.dp))
 
-            Row(
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
+            // FlowRow rather than a horizontal scroller: an off-screen action is
+            // an action most people never discover. All three wrap into view.
+            FlowRow(
+                modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 GroupAction(
                     text = stringResource(R.string.similarity_action_keep_best),
+                    icon = Icons.Outlined.DeleteOutline,
+                    style = GroupActionStyle.DESTRUCTIVE,
+                    description = stringResource(
+                        R.string.similarity_keep_best_description,
+                        count - 1,
+                    ),
                     onClick = onKeepBest,
                 )
                 GroupAction(
                     text = stringResource(R.string.similarity_action_rename_group),
+                    icon = Icons.Outlined.DriveFileRenameOutline,
+                    style = GroupActionStyle.PRIMARY,
+                    description = stringResource(R.string.similarity_rename_description),
                     onClick = onRename,
                 )
                 GroupAction(
                     text = stringResource(R.string.similarity_action_not_similar),
+                    icon = Icons.Outlined.VisibilityOff,
+                    style = GroupActionStyle.NEUTRAL,
+                    description = stringResource(R.string.similarity_not_similar_description),
                     onClick = onNotSimilar,
                 )
             }
@@ -421,63 +524,147 @@ private fun SimilarityGroupCard(
     }
 }
 
+private enum class GroupActionStyle { DESTRUCTIVE, PRIMARY, NEUTRAL }
+
 @Composable
 private fun GroupThumb(
     item: MediaItem,
     isBest: Boolean,
+    position: Int,
+    total: Int,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(GroupThumbSize)
-            .clip(RoundedCornerShape(10.dp))
-            .background(AmoledBlack)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
+    val name = item.displayName ?: stringResource(R.string.similarity_unnamed_photo)
+    val description = stringResource(
+        if (isBest) R.string.similarity_best_thumb_description
+        else R.string.similarity_thumb_description,
+        position,
+        total,
+        name,
+    )
+    Column(
+        modifier = Modifier.width(GroupThumbSize),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Thumb(item = item, modifier = Modifier.fillMaxSize())
-        if (isBest) {
+        Box(
+            modifier = Modifier
+                .size(GroupThumbSize)
+                .clip(RoundedCornerShape(10.dp))
+                .border(1.dp, ControlBorder, RoundedCornerShape(10.dp))
+                .background(AmoledBlack)
+                // Default indication: a visible press state, which the previous
+                // `indication = null` suppressed entirely.
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) {
+            Thumb(item = item, modifier = Modifier.fillMaxSize())
+            if (isBest) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .clip(CircleShape)
+                        .background(TextPrimary)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = AmoledBlack,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = stringResource(R.string.similarity_best_badge),
+                        color = AmoledBlack,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = name,
+            color = TextPrimary,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = formatBytes(item.sizeBytes),
+            color = TextMuted,
+            fontSize = 12.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Action pill. Each style carries a distinct fill, icon and label colour, so
+ * the destructive action never looks interchangeable with the safe ones —
+ * colour is reinforced by both an icon and the wording, never used alone.
+ */
+@Composable
+private fun GroupAction(
+    text: String,
+    icon: ImageVector,
+    style: GroupActionStyle,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val foreground = when (style) {
+        GroupActionStyle.DESTRUCTIVE -> DeleteRed
+        GroupActionStyle.PRIMARY -> AmoledBlack
+        GroupActionStyle.NEUTRAL -> TextPrimary
+    }
+    val background = when (style) {
+        GroupActionStyle.PRIMARY -> TextPrimary
+        else -> Color.Transparent
+    }
+    val outline = when (style) {
+        GroupActionStyle.DESTRUCTIVE -> DeleteRed
+        GroupActionStyle.NEUTRAL -> ControlBorder
+        GroupActionStyle.PRIMARY -> null
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = background,
+        border = outline?.let { BorderStroke(1.dp, it) },
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = foreground,
+                modifier = Modifier.size(18.dp),
+            )
             Text(
-                text = stringResource(R.string.similarity_best_badge),
-                color = AmoledBlack,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(4.dp)
-                    .clip(CircleShape)
-                    .background(TextPrimary)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                text = text,
+                color = foreground,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
             )
         }
     }
 }
 
-/** Pill action inside a group card. */
-@Composable
-private fun GroupAction(text: String, onClick: () -> Unit) {
-    Surface(
-        shape = CircleShape,
-        color = ThemeSurface,
-        border = BorderStroke(1.dp, Border),
-        modifier = Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            role = Role.Button,
-            onClick = onClick,
-        ),
-    ) {
-        Text(
-            text = text,
-            color = TextMuted,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
-    }
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_000_000L -> String.format("%.1f MB", bytes / 1_000_000.0)
+    bytes >= 1_000L -> String.format("%.0f KB", bytes / 1_000.0)
+    else -> "$bytes B"
 }
 
 /**
@@ -598,35 +785,71 @@ private fun DialogAction(
 }
 
 @Composable
-private fun EmptySimilarity(title: String, body: String) {
+private fun EmptySimilarity(
+    title: String,
+    body: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = Icons.Outlined.FilterNone,
-            contentDescription = null,
-            tint = TextMuted,
-            modifier = Modifier.size(32.dp),
-        )
-        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(EmptySurface)
+                .border(1.dp, ControlBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                // Two overlapping copies, not a filter glyph: the empty state
+                // has to say what the feature is about without reading the copy.
+                imageVector = Icons.Outlined.ContentCopy,
+                contentDescription = null,
+                tint = TextPrimary,
+                modifier = Modifier.size(30.dp),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
         Text(
             text = title,
             color = TextPrimary,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
         Text(
             text = body,
             color = TextMuted,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
             textAlign = TextAlign.Center,
         )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Surface(
+                shape = CircleShape,
+                color = TextPrimary,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onAction),
+            ) {
+                Text(
+                    text = actionLabel,
+                    color = AmoledBlack,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
 
@@ -710,7 +933,7 @@ internal fun SimilarityTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.FilterNone,
+                    imageVector = Icons.Outlined.ContentCopy,
                     contentDescription = null,
                     tint = TextPrimary,
                     modifier = Modifier.size(26.dp),
@@ -728,7 +951,7 @@ internal fun SimilarityTile(
         Text(
             text = caption,
             color = TextMuted,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             maxLines = 1,
         )
     }

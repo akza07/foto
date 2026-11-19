@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1234,19 +1235,16 @@ private fun FormatChip(text: String, selected: Boolean, onClick: () -> Unit) {
         shape = CircleShape,
         color = if (selected) TextPrimary else ThemeSurface,
         border = if (selected) null else BorderStroke(1.dp, Border),
-        modifier = Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            role = Role.Button,
-            onClick = onClick,
-        ),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Text(
             text = text,
-            color = if (selected) AmoledBlack else TextMuted,
-            fontSize = 12.sp,
+            color = if (selected) AmoledBlack else TextPrimary,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 14.dp),
         )
     }
 }
@@ -1260,7 +1258,7 @@ private fun FormatDialogAction(
 ) {
     Surface(
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(
                 role = Role.Button,

@@ -1671,6 +1671,10 @@ fun GalleryScreen(
                 onKeepBest = keepBestOfGroup,
                 onRenameGroup = renameGroupOf,
                 onNotSimilar = markGroupNotSimilar,
+                onOpenSettings = {
+                    showSimilarity = false
+                    showSettings = true
+                },
             )
         }
 
