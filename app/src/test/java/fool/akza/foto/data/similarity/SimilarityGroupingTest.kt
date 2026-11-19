@@ -1,0 +1,219 @@
+package fool.akza.foto.data.similarity
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * JVM tests for duplicate grouping.
+ *
+ * The interesting property is not "identical hashes group" — that is trivial —
+ * but that chunked candidate generation never *misses* a pair that is within the
+ * threshold. A naive LSH band split silently drops real duplicates, which shows
+ * up as a group that "sometimes" never appears.
+ */
+class SimilarityGroupingTest {
+
+    private fun candidate(
+        uri: String,
+        hash: Long,
+        width: Int = 4000,
+        height: Int = 3000,
+        bytes: Long = 4_000_000,
+        sharpness: Double = 500.0,
+    ) = SimilarityCandidate(
+        uri = uri,
+        hash = hash,
+        width = width,
+        height = height,
+        bytes = bytes,
+        sharpness = sharpness,
+    )
+
+    @Test
+    fun `identical hashes form one group`() {
+        val result = SimilarityGrouping.group(
+            listOf(candidate("a", 0x1234L), candidate("b", 0x1234L)),
+            maxDistance = 10,
+        )
+        assertEquals(1, result.groups.size)
+        assertEquals(listOf("a", "b"), result.groups.single().members.map { it.uri })
+    }
+
+    @Test
+    fun `a pair beyond the threshold is not grouped`() {
+        val result = SimilarityGrouping.group(
+            listOf(candidate("a", 0L), candidate("b", -1L)),
+            maxDistance = 10,
+        )
+        assertTrue(result.groups.isEmpty())
+    }
+
+    @Test
+    fun `grouping is transitive`() {
+        // a~b and b~c has to produce one group of three, not two pairs: a burst
+        // of near-identical shots is exactly this shape.
+        val result = SimilarityGrouping.group(
+            listOf(
+                candidate("a", 0b0000L),
+                candidate("b", 0b0011L),
+                candidate("c", 0b1111L),
+            ),
+            maxDistance = 2,
+        )
+        assertEquals(1, result.groups.size)
+        assertEquals(3, result.groups.single().members.size)
+    }
+
+    @Test
+    fun `a match spread across every naive band is still found`() {
+        // Ten bits set, arranged so that each 16-bit band of the hash contains at
+        // least one: a candidate generator that compared only photos sharing a
+        // whole 16-bit band would miss this pair even though its distance (10) is
+        // within the threshold. The chunk count is derived from the threshold
+        // precisely so this cannot happen.
+        val spread = bitsSetAt(3, 7, 11, 15, 19, 27, 35, 43, 51, 59)
+        assertEquals(10, java.lang.Long.bitCount(spread))
+
+        val result = SimilarityGrouping.group(
+            listOf(candidate("a", 0L), candidate("b", spread)),
+            maxDistance = 10,
+        )
+        assertEquals(1, result.groups.size)
+    }
+
+    @Test
+    fun `a pair one bit beyond the threshold is not grouped`() {
+        // 11 differing bits against a threshold of 10: the chunking is exact at
+        // d + 1 chunks, so this pair must be rejected rather than swept in by a
+        // bucket that happens to collide.
+        val spread = bitsSetAt(3, 7, 11, 15, 19, 27, 35, 43, 51, 59, 61)
+        assertEquals(11, java.lang.Long.bitCount(spread))
+
+        val result = SimilarityGrouping.group(
+            listOf(candidate("a", 0L), candidate("b", spread)),
+            maxDistance = 10,
+        )
+        assertTrue(result.groups.isEmpty())
+    }
+
+    @Test
+    fun `a larger threshold joins what a stricter one rejects`() {
+        val spread = bitsSetAt(3, 7, 11, 15, 19)
+        val candidates = listOf(candidate("a", 0L), candidate("b", spread))
+
+        assertTrue(
+            SimilarityGrouping.group(candidates, maxDistance = 4).groups.isEmpty(),
+        )
+        assertEquals(
+            1,
+            SimilarityGrouping.group(candidates, maxDistance = 6).groups.size,
+        )
+    }
+
+    @Test
+    fun `members are ranked best first`() {
+        val result = SimilarityGrouping.group(
+            listOf(
+                // Same hash, so the ranking has to come from quality alone.
+                candidate("small", 0x40L, width = 640, height = 480, bytes = 80_000),
+                candidate("big", 0x40L, width = 6000, height = 4000, bytes = 9_000_000),
+                candidate("medium", 0x40L, width = 2000, height = 1500, bytes = 900_000),
+            ),
+            maxDistance = 4,
+        )
+        assertEquals(
+            listOf("big", "medium", "small"),
+            result.groups.single().members.map { it.uri },
+        )
+        assertEquals("big", result.groups.single().best.uri)
+    }
+
+    @Test
+    fun `equally good copies are ordered by uri so results are stable`() {
+        // Two identical files: without a total order the "best" copy would
+        // change between runs and the keep-best action would be nondeterministic.
+        val result = SimilarityGrouping.group(
+            listOf(candidate("z", 0x10L), candidate("a", 0x10L)),
+            maxDistance = 4,
+        )
+        assertEquals(listOf("a", "z"), result.groups.single().members.map { it.uri })
+    }
+
+    @Test
+    fun `groups are ordered largest first`() {
+        val three = listOf(
+            candidate("a1", 0L), candidate("a2", 0L), candidate("a3", 0L),
+        )
+        val two = listOf(candidate("b1", -1L), candidate("b2", -1L))
+
+        val result = SimilarityGrouping.group(three + two, maxDistance = 4)
+        assertEquals(2, result.groups.size)
+        assertEquals(3, result.groups[0].members.size)
+        assertEquals(2, result.groups[1].members.size)
+    }
+
+    @Test
+    fun `a lone photo forms no group`() {
+        val result = SimilarityGrouping.group(listOf(candidate("a", 0L)), maxDistance = 10)
+        assertTrue(result.groups.isEmpty())
+        assertFalse(result.truncated)
+    }
+
+    @Test
+    fun `an empty library is handled`() {
+        val result = SimilarityGrouping.group(emptyList(), maxDistance = 10)
+        assertTrue(result.groups.isEmpty())
+    }
+
+    @Test
+    fun `match percent reports how close the runner-up is`() {
+        // Distance 8 out of 64 bits is 87.5%, rounded to 88.
+        val result = SimilarityGrouping.group(
+            listOf(candidate("a", 0L), candidate("b", bitsSetAt(0, 1, 2, 3, 4, 5, 6, 7))),
+            maxDistance = 10,
+        )
+        assertEquals(88, result.groups.single().matchPercent)
+    }
+
+    @Test
+    fun `unrelated photos never land in a group`() {
+        // 200 deterministic, well-spread hashes: nothing here should be within
+        // 6 bits of anything else.
+        val candidates = (0 until 200).map { index ->
+            candidate("photo-$index", spreadHash(index))
+        }
+        val result = SimilarityGrouping.group(candidates, maxDistance = 6)
+        assertTrue(
+            "expected no groups, got ${result.groups.size}",
+            result.groups.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `a burst of near copies collapses into one group`() {
+        val base = spreadHash(7)
+        val candidates = (0 until 12).map { index ->
+            candidate("shot-$index", base xor bitsSetAt(index % 8))
+        }
+        val result = SimilarityGrouping.group(candidates, maxDistance = 10)
+        assertEquals(1, result.groups.size)
+        assertEquals(12, result.groups.single().members.size)
+    }
+
+    private fun bitsSetAt(vararg positions: Int): Long {
+        var value = 0L
+        for (position in positions) value = value or (1L shl position)
+        return value
+    }
+
+    /** Deterministic 64-bit pattern with roughly 32 bits set. */
+    private fun spreadHash(seed: Int): Long {
+        var value = seed.toLong() * -0x61c8864680b583ebL + 0x9e3779b97f4a7c15uL.toLong()
+        value = value xor (value ushr 33)
+        value *= -0xae502812aa7333L
+        value = value xor (value ushr 29)
+        return value
+    }
+}

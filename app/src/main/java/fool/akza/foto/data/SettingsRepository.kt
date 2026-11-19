@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.StringRes
 import fool.akza.foto.R
+import fool.akza.foto.data.similarity.SimilarityAlgorithm
+import fool.akza.foto.data.similarity.DuplicateNaming
+import fool.akza.foto.data.similarity.SimilaritySensitivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +57,14 @@ data class AppSettings(
     /** Whether the (optional) photo-location permission was already requested.
      * Asking once keeps a denial from turning into a dialog on every launch. */
     val photoLocationAsked: Boolean = false,
+    /** Which perceptual hash the similarity index compares photos with. */
+    val similarityAlgorithm: SimilarityAlgorithm = SimilarityAlgorithm.PHASH,
+    /** How many differing hash bits still count as the same photo. */
+    val similaritySensitivity: SimilaritySensitivity = SimilaritySensitivity.BALANCED,
+    /** Whether photo hashes are computed in the background at all. */
+    val similarityIndexing: Boolean = true,
+    /** Base-name template used by "Rename & Group"; see [DuplicateNaming]. */
+    val similarityNameFormat: String = DuplicateNaming.DefaultFormat,
 )
 
 object SettingsRepository {
@@ -72,6 +83,10 @@ object SettingsRepository {
     private const val KEY_ALLOW_SHARING = "allow_sharing"
     private const val KEY_STRIP_SHARE_METADATA = "strip_share_metadata"
     private const val KEY_PHOTO_LOCATION_ASKED = "photo_location_asked"
+    private const val KEY_SIMILARITY_ALGORITHM = "similarity_algorithm"
+    private const val KEY_SIMILARITY_SENSITIVITY = "similarity_sensitivity"
+    private const val KEY_SIMILARITY_INDEXING = "similarity_indexing"
+    private const val KEY_SIMILARITY_NAME_FORMAT = "similarity_name_format"
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -106,6 +121,23 @@ object SettingsRepository {
             allowSharing = prefs.getBoolean(KEY_ALLOW_SHARING, true),
             stripShareMetadata = prefs.getBoolean(KEY_STRIP_SHARE_METADATA, true),
             photoLocationAsked = prefs.getBoolean(KEY_PHOTO_LOCATION_ASKED, false),
+            similarityAlgorithm = runCatching {
+                SimilarityAlgorithm.valueOf(
+                    prefs.getString(KEY_SIMILARITY_ALGORITHM, null)
+                        ?: SimilarityAlgorithm.PHASH.name,
+                )
+            }.getOrDefault(SimilarityAlgorithm.PHASH),
+            similaritySensitivity = runCatching {
+                SimilaritySensitivity.valueOf(
+                    prefs.getString(KEY_SIMILARITY_SENSITIVITY, null)
+                        ?: SimilaritySensitivity.BALANCED.name,
+                )
+            }.getOrDefault(SimilaritySensitivity.BALANCED),
+            similarityIndexing = prefs.getBoolean(KEY_SIMILARITY_INDEXING, true),
+            similarityNameFormat = prefs.getString(
+                KEY_SIMILARITY_NAME_FORMAT,
+                null,
+            )?.takeIf { DuplicateNaming.validate(it) == null } ?: DuplicateNaming.DefaultFormat,
         )
     }
 
@@ -173,6 +205,26 @@ object SettingsRepository {
 
     fun setPhotoLocationAsked(value: Boolean) {
         setBoolean(KEY_PHOTO_LOCATION_ASKED, value) { it.copy(photoLocationAsked = value) }
+    }
+
+    fun setSimilarityAlgorithm(value: SimilarityAlgorithm) {
+        setString(KEY_SIMILARITY_ALGORITHM, value.name) { it.copy(similarityAlgorithm = value) }
+    }
+
+    fun setSimilaritySensitivity(value: SimilaritySensitivity) {
+        setString(KEY_SIMILARITY_SENSITIVITY, value.name) {
+            it.copy(similaritySensitivity = value)
+        }
+    }
+
+    fun setSimilarityIndexing(value: Boolean) {
+        setBoolean(KEY_SIMILARITY_INDEXING, value) { it.copy(similarityIndexing = value) }
+    }
+
+    fun setSimilarityNameFormat(value: String) {
+        val format = value.trim()
+        if (DuplicateNaming.validate(format) != null) return
+        setString(KEY_SIMILARITY_NAME_FORMAT, format) { it.copy(similarityNameFormat = format) }
     }
 
     fun addTreeUri(uri: String) {

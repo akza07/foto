@@ -58,6 +58,38 @@ sealed interface RenameResult {
     data object Failed : RenameResult
 }
 
+/**
+ * One file that was successfully renamed, with the identity it had before.
+ *
+ * Both halves are needed: a SAF rename hands back a *new* URI, and everything
+ * keyed by the old one (viewing history, thumbnail cache, the viewer's own
+ * list) has to be moved across. A MediaStore rename keeps its URI, so there the
+ * pair differs only in the display name.
+ */
+data class RenamedItem(val original: MediaItem, val item: MediaItem)
+
+/**
+ * Outcome of a [MediaRepository.renameBatch] attempt.
+ *
+ * Partial by design: renaming a duplicate group touches several files and some
+ * of them may be on a read-only provider, so the caller reports what actually
+ * happened rather than a single boolean.
+ */
+data class RenameBatchResult(
+    /** Files that were renamed, in the order they were requested. */
+    val renamed: List<RenamedItem> = emptyList(),
+    /** Files that could not be renamed, with their original identity. */
+    val failed: List<MediaItem> = emptyList(),
+    /**
+     * Set when the system wants consent before the remaining files can be
+     * written. One sender covers the whole batch, so the caller launches it once
+     * and retries only [failed].
+     */
+    val consent: IntentSender? = null,
+) {
+    val isComplete: Boolean get() = failed.isEmpty() && consent == null
+}
+
 /** Outcome of a [MediaRepository.moveTo] batch. */
 data class MoveResult(
     /** Copied and the source was removed. */
@@ -675,6 +707,57 @@ object MediaRepository {
             AppLog.w("rename failed for ${item.uri}", e)
             RenameResult.Failed
         }
+    }
+
+    /**
+     * Renames several files in one go — the duplicate-group action, which has to
+     * give a whole burst the same predefined name.
+     *
+     * Walks [renames] with [rename] so the SAF and MediaStore paths stay in one
+     * place, then asks for consent **once** for everything that was refused: a
+     * group of six photos would otherwise raise six consecutive system dialogs.
+     * Files already renamed are reported, so retrying after consent only revisits
+     * what failed.
+     */
+    suspend fun renameBatch(
+        context: Context,
+        renames: List<Pair<MediaItem, String>>,
+    ): RenameBatchResult = withContext(Dispatchers.IO) {
+        val renamed = ArrayList<RenamedItem>(renames.size)
+        val failed = ArrayList<MediaItem>()
+        var needsConsent = false
+
+        for ((item, newName) in renames) {
+            when (val result = rename(context, item, newName)) {
+                is RenameResult.Renamed -> renamed += RenamedItem(item, result.item)
+                is RenameResult.Consent -> {
+                    needsConsent = true
+                    failed += item
+                }
+                RenameResult.Failed -> failed += item
+            }
+        }
+
+        if (!needsConsent || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return@withContext RenameBatchResult(renamed = renamed, failed = failed)
+        }
+
+        // One write request for the whole set of MediaStore files that are still
+        // pending. SAF documents are excluded: they need no consent and would
+        // make createWriteRequest throw.
+        val pendingUris = failed
+            .filter { !DocumentsContract.isDocumentUri(context, it.uri) }
+            .map { if (it.id != 0L) mediaCollectionUri(it.isVideo, it.id) else it.uri }
+            .distinct()
+        if (pendingUris.isEmpty()) {
+            return@withContext RenameBatchResult(renamed = renamed, failed = failed)
+        }
+
+        val sender = runCatching {
+            MediaStore.createWriteRequest(context.contentResolver, pendingUris).intentSender
+        }.getOrNull()
+
+        RenameBatchResult(renamed = renamed, failed = failed, consent = sender)
     }
 
     /** Removes the media item from the gallery. */
