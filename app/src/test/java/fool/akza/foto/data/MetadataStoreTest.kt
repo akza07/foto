@@ -52,15 +52,49 @@ class MetadataStoreTest {
                 ),
             ),
         )
+        val tokens = words.map { it.word }
         // Labels and values are both searchable, and enumerated values are
         // indexed under their human wording rather than a resource id.
-        assertTrue(words.containsAll(listOf("camera", "model", "canon", "eos", "r6")))
-        assertTrue(words.containsAll(listOf("lens", "rf24", "70mm", "f2")))
-        assertTrue(words.containsAll(listOf("exposure", "time", "1", "250", "s")))
-        assertTrue(words.containsAll(listOf("rotated", "90", "clockwise")))
+        assertTrue(tokens.containsAll(listOf("camera", "model", "canon", "eos", "r6")))
+        assertTrue(tokens.containsAll(listOf("lens", "rf24", "70mm", "f2")))
+        assertTrue(tokens.containsAll(listOf("exposure", "time", "1", "250", "s")))
+        assertTrue(tokens.containsAll(listOf("rotated", "90", "clockwise")))
         // Display order is preserved, so the per-file cap keeps the top of the
         // sheet rather than an arbitrary tail.
-        assertEquals("camera", words.first())
+        assertEquals("camera", words.first().word)
+    }
+
+    @Test
+    fun `metadata labels weigh less than the values they describe`() {
+        val words = MetadataStore.metadataWords(
+            label,
+            listOf(
+                MetadataSection(
+                    MetadataGroup.CAMERA,
+                    listOf(MetadataField(MetadataLabel.Res(1), MetadataValue.Text("Canon EOS R6"))),
+                ),
+            ),
+        ).associate { it.word to it.weight }
+        // "camera" is the row's label; "canon" is what the file actually is.
+        assertEquals(LabelWeight, words["camera"])
+        assertEquals(LabelWeight, words["model"])
+        assertEquals(ValueWeight, words["canon"])
+        assertEquals(ValueWeight, words["r6"])
+    }
+
+    @Test
+    fun `the file's own name is the strongest tag`() {
+        val words = MetadataStore.itemWords(
+            displayName = "Canon sunset.jpg",
+            bucketName = "Trips",
+            relativePath = "DCIM/Trips/",
+            mimeType = "image/jpeg",
+        ).associate { it.word to it.weight }
+        assertEquals(IdentityWeight, words["canon"])
+        assertEquals(IdentityWeight, words["sunset"])
+        assertEquals(IdentityWeight, words["trips"])
+        // The MIME type is shared by most of the library, so it is a weak tag.
+        assertEquals(LabelWeight, words["jpeg"])
     }
 
     @Test
@@ -74,7 +108,7 @@ class MetadataStoreTest {
                     MetadataField(MetadataLabel.Res(1), MetadataValue.Text("37° 46' 29.6\" N")),
                 ),
             ),
-        ))
+        )).map { it.word }
         assertTrue(matchesAllTokens(tokenizeForSearch("canon eos"), words))
         assertTrue(matchesAllTokens(tokenizeForSearch("iso 400"), words))
         assertTrue(matchesAllTokens(tokenizeForSearch("eos canon"), words))

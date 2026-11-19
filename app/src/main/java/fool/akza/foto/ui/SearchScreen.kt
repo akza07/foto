@@ -69,10 +69,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
+import fool.akza.foto.data.IdentityWeight
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.MetadataIndexer
 import fool.akza.foto.data.MetadataStore
-import fool.akza.foto.data.matchesAllTokens
+import fool.akza.foto.data.searchWords
+import fool.akza.foto.data.tagScore
 import fool.akza.foto.data.tokenizeForSearch
 import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.Border
@@ -153,23 +155,26 @@ private fun SearchHit(
     }
 }
 
-/** Month/year bucket label for a `dateAdded` (epoch seconds). */
-private fun monthLabel(epochSeconds: Long, unknown: String): String {
-    if (epochSeconds <= 0L) return unknown
-    val fmt = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.getDefault())
-    return fmt.format(java.util.Date(epochSeconds * 1000L))
-}
+/** One ranked result: the file, its tag score, and whether only metadata matched. */
+private data class SearchResult(
+    val item: MediaItem,
+    val score: Int,
+    val metadataOnly: Boolean,
+)
 
 /**
- * Flat search over the whole library. [items] is the full set of loaded media
+ * Ranked search results. [items] is the full set of loaded media
  * (MediaStore + SAF-browsed), so results include content inside `.nomedia`
  * folders that MediaStore alone would miss.
  *
- * A hit is either a file name match or a metadata match: the background index
- * (see `MetadataIndexer`) stores each file's EXIF/PNG text, so queries like a
- * camera model, a lens, "ISO 400", a place or a PNG keyword find photos whose
- * names say nothing. Name hits keep the month grouping; metadata-only hits are
- * listed under their own header so it is obvious why they matched.
+ * Search is tag based: every query word is a tag, every tag is a filter, so the
+ * more words the query has the deeper it narrows. What survives is ranked by how
+ * strongly each tag matched — the file's name and album count for more than a
+ * metadata value, which counts for more than the field label every photo shares
+ * — and tiles matched only through metadata carry a badge so the reason is
+ * visible. The background index (see `MetadataIndexer`) stores each file's
+ * EXIF/PNG text, so queries like a camera model, a lens, "ISO 400", a place or a
+ * PNG keyword find photos whose names say nothing.
  */
 @Composable
 fun SearchScreen(
@@ -191,7 +196,7 @@ fun SearchScreen(
     }
 
     val context = LocalContext.current
-    var metadataHits by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var metadataScores by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
 
     // Indexing is background work; surface it and let results fill in as files
     // are read rather than making the user retype the query later.
@@ -201,42 +206,45 @@ fun SearchScreen(
     LaunchedEffect(query, indexGeneration) {
         val q = query.trim()
         if (q.isEmpty()) {
-            metadataHits = emptySet()
+            metadataScores = emptyMap()
             return@LaunchedEffect
         }
         // Typing (or a batch of newly indexed files) can outpace a lookup; a
         // short pause keeps one query in flight instead of a queue of them.
         delay(SearchDebounceMs)
-        metadataHits = MetadataStore.search(context, q)
+        metadataScores = MetadataStore.search(context, q).associate { it.uri to it.score }
     }
 
     val trimmedQuery = query.trim()
-    val queryTokens = remember(trimmedQuery) { tokenizeForSearch(trimmedQuery) }
-    val nameResults = remember(items, queryTokens) {
+    val queryTokens = remember(trimmedQuery) { tokenizeForSearch(trimmedQuery).distinct() }
+    // One ranked list: the file name is just the strongest tag a file carries,
+    // and it is scored the same way the index scores it, so a file matched by
+    // name before indexing reaches it still sorts next to its metadata match.
+    val results = remember(items, queryTokens, metadataScores) {
         if (queryTokens.isEmpty()) {
             emptyList()
         } else {
-            // Same forgiving rules as the metadata index: any word order,
-            // prefixes and small typos, so "lighthosue" still finds
-            // "Lighthouse-at-dusk.png".
-            items.filter { item ->
-                item.displayName?.let { matchesAllTokens(queryTokens, tokenizeForSearch(it)) } == true
-            }
-        }
-    }
-    val metadataOnlyResults = remember(items, metadataHits, nameResults) {
-        if (metadataHits.isEmpty()) {
-            emptyList()
-        } else {
-            val named = nameResults.mapTo(HashSet()) { it.uri.toString() }
             items
-                .filter { it.uri.toString() in metadataHits && it.uri.toString() !in named }
-                .sortedByDescending { it.dateAdded }
+                .mapNotNull { item ->
+                    val nameScore = tagScore(
+                        queryTokens,
+                        searchWords(item.displayName.orEmpty(), IdentityWeight),
+                    )
+                    val metadataScore = metadataScores[item.uri.toString()]
+                    val score = maxOf(nameScore ?: 0, metadataScore ?: 0)
+                    if (score == 0) {
+                        null
+                    } else {
+                        SearchResult(item, score, metadataOnly = nameScore == null)
+                    }
+                }
+                .sortedWith(
+                    compareByDescending<SearchResult> { it.score }
+                        .thenByDescending { it.item.dateAdded },
+                )
         }
     }
-    // Combined list: the viewer pages through everything the query found.
-    val results = nameResults + metadataOnlyResults
-    val unknownDateLabel = stringResource(R.string.search_unknown_date)
+    val resultItems = remember(results) { results.map { it.item } }
 
     FrostedHeaderScaffold(
         background = AmoledBlack,
@@ -391,110 +399,24 @@ fun SearchScreen(
                             IndexingNotice(indexProgress.remaining, indexProgress.total)
                         }
                     }
-                    // Name hits first, grouped by month so long result sets
-                    // stay navigable.
-                    nameResults
-                        .groupBy { monthLabel(it.dateAdded, unknownDateLabel) }
-                        .forEach { (label, group) ->
-                            item(
-                                key = "header:name:$label",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "month",
-                            ) {
-                                Text(
-                                    text = label,
-                                    modifier = Modifier
-                                        .animateItem()
-                                        .padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                                    color = TextMuted,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            items(group, key = { "search:${it.uri}" }) { item ->
-                                SearchHit(
-                                    item = item,
-                                    metadataOnly = false,
-                                    modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(180),
-                                        fadeOutSpec = tween(140),
-                                        placementSpec = spring(
-                                            stiffness = Spring.StiffnessMediumLow,
-                                        ),
-                                    ),
-                                    results = results,
-                                    keyboard = keyboard,
-                                    onItemClick = onItemClick,
-                                    onTilePositioned = onTilePositioned,
-                                    onTileDisposed = onTileDisposed,
-                                )
-                            }
-                        }
-
-                    // Files whose name doesn't match but whose metadata does.
-                    if (metadataOnlyResults.isNotEmpty()) {
-                        item(
-                            key = "header:metadata",
-                            span = { GridItemSpan(maxLineSpan) },
-                            contentType = "month",
-                        ) {
-                            // The count grows while the background pass runs, so
-                            // it fades between values instead of flickering.
-                            AnimatedContent(
-                                targetState = metadataOnlyResults.size,
-                                transitionSpec = {
-                                    fadeIn(tween(160)) togetherWith fadeOut(tween(100))
-                                },
-                                label = "metadata-count",
-                            ) { count ->
-                                Text(
-                                    text = stringResource(R.string.search_metadata_header, count),
-                                    color = TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .animateItem()
-                                        .padding(start = 4.dp, top = 16.dp, bottom = 2.dp),
-                                )
-                            }
-                        }
-                        metadataOnlyResults
-                            .groupBy { monthLabel(it.dateAdded, unknownDateLabel) }
-                            .forEach { (label, group) ->
-                                item(
-                                    key = "header:meta:$label",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                    contentType = "month",
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = TextMuted,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .animateItem()
-                                            .padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                                    )
-                                }
-                                items(group, key = { "search:${it.uri}" }) { item ->
-                                    SearchHit(
-                                        item = item,
-                                        metadataOnly = true,
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(180),
-                                            fadeOutSpec = tween(140),
-                                            placementSpec = spring(
-                                                stiffness = Spring.StiffnessMediumLow,
-                                            ),
-                                        ),
-                                        results = results,
-                                        keyboard = keyboard,
-                                        onItemClick = onItemClick,
-                                        onTilePositioned = onTilePositioned,
-                                        onTileDisposed = onTileDisposed,
-                                    )
-                                }
-                            }
+                    // Ranked tags, best match first; ties fall back to recency.
+                    items(results, key = { "search:${it.item.uri}" }) { result ->
+                        SearchHit(
+                            item = result.item,
+                            metadataOnly = result.metadataOnly,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(180),
+                                fadeOutSpec = tween(140),
+                                placementSpec = spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            ),
+                            results = resultItems,
+                            keyboard = keyboard,
+                            onItemClick = onItemClick,
+                            onTilePositioned = onTilePositioned,
+                            onTileDisposed = onTileDisposed,
+                        )
                     }
                 }
             }

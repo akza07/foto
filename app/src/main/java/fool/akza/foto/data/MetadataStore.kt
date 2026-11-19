@@ -19,17 +19,18 @@ import kotlinx.coroutines.withContext
  * Local, searchable index of the metadata each file carries.
  *
  * Reading EXIF is far too slow to repeat on every keystroke, so each file's
- * metadata is reduced to a set of words once (see [MetadataIndexer]) and stored
- * here. Search is then token based and forgiving: any word order, partial words
- * and small typos match (see `FuzzyMatch.kt`), which is what people expect from
- * a search box rather than "the whole query must appear as one substring".
+ * metadata is reduced to a set of weighted words once (see [MetadataIndexer])
+ * and stored here. Search treats every word as a tag: the query's words are
+ * tags, a file must carry all of them, and the files that survive are ranked by
+ * how strongly each tag matched (see `FuzzyMatch.kt`), so a name or album hit
+ * outranks a hit on the field label every photo shares.
  *
  * Three tables:
  * - `metadata_entry` — one row per file: what it is and the stamp that says
  *   whether the words are current.
- * - `metadata_word` — the words that file contributes. Primary key order
- *   `(word, uri)` makes "which files have a word starting with `can`" a range
- *   scan.
+ * - `metadata_word` — the weighted tags that file carries. Primary key order
+ *   `(word, uri)` makes "which files have a tag starting with `can`" a range
+ *   scan, and the weight travels with the tag so ranking needs no second read.
  * - `metadata_lexicon` — the distinct words, so a typo fallback can score a few
  *   thousand short strings instead of every row in the index.
  *
@@ -38,7 +39,13 @@ import kotlinx.coroutines.withContext
 object MetadataStore {
 
     private const val DB_NAME = "metadata.db"
-    private const val DB_VERSION = 2
+
+    /**
+     * 3 added the per-tag weight. The index is rebuilt from the files rather
+     * than migrated, because what a word is (name, value or label) is known
+     * while indexing and cannot be recovered from the old rows.
+     */
+    private const val DB_VERSION = 3
     private const val ENTRY = "metadata_entry"
     private const val WORD = "metadata_word"
     private const val LEXICON = "metadata_lexicon"
@@ -49,16 +56,16 @@ object MetadataStore {
     /** One token longer than this is a blob, not a word. */
     private const val MaxTokenLength = 64
 
-    /** Query tokens considered; a 40-word "query" is someone leaning on a key. */
+    /** Query tags considered; a 40-word "query" is someone leaning on a key. */
     private const val MaxQueryTokens = 6
 
-    /** Words a single query token may expand to (prefix or typo matches). */
+    /** Words a single query tag may expand to (prefix or typo matches). */
     private const val MaxWordsPerToken = 400
 
     /** Lexicon entries scored for a typo fallback. */
     private const val MaxLexiconScan = 50_000
 
-    /** URIs a single word lookup may return before we stop collecting. */
+    /** URIs a single tag may return before we stop collecting. */
     private const val MaxHits = 5_000
 
     @Volatile private var helper: Helper? = null
@@ -98,15 +105,18 @@ object MetadataStore {
     }
 
     /**
-     * One file's finished words, waiting to be written. The indexer reads a wave
+     * One file's finished tags, waiting to be written. The indexer reads a wave
      * of files in parallel and hands the results over as a list, so the writes
      * land in one transaction instead of one commit (and one fsync) per file.
      */
-    data class Entry(
+    internal data class Entry(
         val item: MediaItem,
-        val words: List<String>,
+        val words: List<SearchWord>,
         val stamp: String,
     )
+
+    /** One file that carries every query tag, and how strongly they matched. */
+    data class Hit(val uri: String, val score: Int)
 
     /**
      * Replaces the words of every [entries] item in a single transaction.
@@ -115,7 +125,7 @@ object MetadataStore {
      * letting the parallel readers commit on their own: the caller keeps writing
      * on one thread while the reads fan out.
      */
-    suspend fun upsertAll(context: Context, entries: List<Entry>) = withContext(Dispatchers.IO) {
+    internal suspend fun upsertAll(context: Context, entries: List<Entry>) = withContext(Dispatchers.IO) {
         if (entries.isEmpty()) return@withContext
         runCatching {
             val db = helper(context).writableDatabase
@@ -124,7 +134,7 @@ object MetadataStore {
             try {
                 val clearWords = db.compileStatement("DELETE FROM $WORD WHERE uri = ?")
                 val insertWord = db.compileStatement(
-                    "INSERT OR IGNORE INTO $WORD(word, uri) VALUES(?, ?)",
+                    "INSERT OR REPLACE INTO $WORD(word, uri, weight) VALUES(?, ?, ?)",
                 )
                 val insertLexicon = db.compileStatement(
                     "INSERT OR IGNORE INTO $LEXICON(word) VALUES(?)",
@@ -150,10 +160,11 @@ object MetadataStore {
                     clearWords.bindString(1, uri)
                     clearWords.executeUpdateDelete()
                     entry.words.forEach { word ->
-                        insertWord.bindString(1, word)
+                        insertWord.bindString(1, word.word)
                         insertWord.bindString(2, uri)
+                        insertWord.bindLong(3, word.weight.toLong())
                         insertWord.executeInsert()
-                        waveWords.add(word)
+                        waveWords.add(word.word)
                     }
                 }
                 waveWords.forEach { word ->
@@ -170,29 +181,92 @@ object MetadataStore {
     }
 
     /**
-     * URIs matching [rawQuery]. Every query token must match, but each may match
-     * a different word — order doesn't matter, prefixes count, and small typos
-     * are forgiven.
+     * Files carrying every tag of [rawQuery], best match first.
+     *
+     * Each query word is a tag and each tag is a filter, so adding a word narrows
+     * the results. The survivors are ranked by how strongly each tag matched:
+     * exact before prefix before a forgiven typo, and an identity or value tag
+     * before a field label every file shares.
      */
-    suspend fun search(context: Context, rawQuery: String): Set<String> =
+    suspend fun search(context: Context, rawQuery: String): List<Hit> =
         withContext(Dispatchers.IO) {
-            val tokens = tokenizeForSearch(rawQuery).take(MaxQueryTokens)
-            if (tokens.isEmpty()) return@withContext emptySet()
+            val tags = tokenizeForSearch(rawQuery).distinct().take(MaxQueryTokens)
+            if (tags.isEmpty()) return@withContext emptyList()
             runCatching {
                 val db = helper(context).readableDatabase
-                var matches: Set<String>? = null
-                for (token in tokens) {
-                    val words = wordsWithPrefix(db, token).ifEmpty { wordsWithinEdits(db, token) }
-                    val uris = urisForWords(db, words)
-                    if (uris.isEmpty()) return@runCatching emptySet()
-                    matches = matches?.intersect(uris) ?: uris
-                    if (matches.isEmpty()) return@runCatching emptySet()
+                var ranked: Map<String, Int>? = null
+                for (tag in tags) {
+                    val scores = scoresForTag(db, tag)
+                    if (scores.isEmpty()) return@runCatching emptyList()
+                    val next = ranked?.let { intersectScores(it, scores) } ?: scores
+                    if (next.isEmpty()) return@runCatching emptyList()
+                    ranked = next
                 }
-                matches.orEmpty().take(MaxHits).toSet()
+                ranked.orEmpty()
+                    .map { (uri, score) -> Hit(uri, score) }
+                    .sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.uri })
+                    .take(MaxHits)
             }.onFailure {
                 AppLog.w("metadata: search failed", it)
-            }.getOrDefault(emptySet())
+            }.getOrDefault(emptyList())
         }
+
+    /** Keeps the files both tags matched, adding up what each tag contributes. */
+    private fun intersectScores(left: Map<String, Int>, right: Map<String, Int>): Map<String, Int> {
+        val (small, large) = if (left.size <= right.size) left to right else right to left
+        return buildMap {
+            small.forEach { (uri, score) ->
+                large[uri]?.let { put(uri, score + it) }
+            }
+        }
+    }
+
+    /** uri → best score [tag] reaches for that file, or empty when it matches none. */
+    private fun scoresForTag(db: SQLiteDatabase, tag: String): Map<String, Int> {
+        val prefixWords = wordsWithPrefix(db, tag)
+        if (prefixWords.isNotEmpty()) return scoresForWords(db, tag, prefixWords, fuzzy = false)
+        // Typos only matter when the prefix scan found nothing, which is exactly
+        // the "I mistyped it" case.
+        val fuzzyWords = wordsWithinEdits(db, tag)
+        return if (fuzzyWords.isEmpty()) emptyMap()
+        else scoresForWords(db, tag, fuzzyWords, fuzzy = true)
+    }
+
+    /**
+     * Scores every file carrying one of [words] in SQL, so ranking never pulls
+     * the matching rows back: one row per file, best tag strength already kept.
+     */
+    private fun scoresForWords(
+        db: SQLiteDatabase,
+        tag: String,
+        words: List<String>,
+        fuzzy: Boolean,
+    ): Map<String, Int> {
+        val out = HashMap<String, Int>()
+        for (chunk in words.chunked(400)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            // A fuzzy word matched by definition; a prefix-range word is exact
+            // when it equals the tag and a prefix otherwise.
+            val score = if (fuzzy) {
+                "MAX(weight)"
+            } else {
+                "MAX(weight * CASE WHEN word = ? THEN 3 ELSE 2 END)"
+            }
+            val args = if (fuzzy) chunk.toTypedArray() else arrayOf(tag) + chunk
+            db.rawQuery(
+                "SELECT uri, $score FROM $WORD WHERE word IN ($placeholders) " +
+                    "GROUP BY uri ORDER BY 2 DESC LIMIT $MaxHits",
+                args,
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val uri = cursor.getString(0)
+                    val value = cursor.getInt(1)
+                    if (value > (out[uri] ?: 0)) out[uri] = value
+                }
+            }
+        }
+        return out
+    }
 
     /** Distinct indexed words that start with [token]. */
     private fun wordsWithPrefix(db: SQLiteDatabase, token: String): List<String> =
@@ -233,22 +307,6 @@ object MetadataStore {
                 }
             }
         }
-    }
-
-    private fun urisForWords(db: SQLiteDatabase, words: List<String>): Set<String> {
-        if (words.isEmpty()) return emptySet()
-        val out = HashSet<String>()
-        for (chunk in words.chunked(400)) {
-            val placeholders = chunk.joinToString(",") { "?" }
-            db.rawQuery(
-                "SELECT DISTINCT uri FROM $WORD WHERE word IN ($placeholders) LIMIT $MaxHits",
-                chunk.toTypedArray(),
-            ).use { cursor ->
-                while (cursor.moveToNext()) out += cursor.getString(0)
-                if (out.size >= MaxHits) break
-            }
-        }
-        return out
     }
 
     /**
@@ -348,39 +406,46 @@ object MetadataStore {
     }
 
     /**
-     * The words that make [item] findable: its name, album and path, its MIME
-     * type, and every metadata label and value the info sheet shows.
+     * The tags that make [item] findable: its name, album and path, its MIME
+     * type, and every metadata label and value the info sheet shows. Identity
+     * comes first, so the per-file cap always keeps the words that name a file.
      */
     internal fun buildSearchWords(
         label: (Int) -> String,
         item: MediaItem,
         sections: List<MetadataSection>,
-    ): List<String> {
-        val words = LinkedHashSet(buildItemWords(item))
-        val extra = LinkedHashSet<String>()
-        metadataWords(label, sections).forEach { extra += it }
-        words += extra.take(MaxWordsPerFile - words.size).filter { it.length <= MaxTokenLength }
-        return words.take(MaxWordsPerFile)
+    ): List<SearchWord> {
+        val words = LinkedHashMap<String, Int>()
+        buildItemWords(item).forEach { words.putKeepingStrongest(it.word, it.weight) }
+        metadataWords(label, sections).forEach { words.putKeepingStrongest(it.word, it.weight) }
+        return words.toSearchWords()
     }
 
     /** The name/album/path/type a file is findable by even if it can't be read. */
-    internal fun buildItemWords(item: MediaItem): List<String> {
-        val words = LinkedHashSet<String>()
-        listOfNotNull(item.displayName, item.bucketName, item.relativePath, item.mimeType)
-            .forEach { text ->
-                tokenizeForSearch(text)
-                    .filter { it.length <= MaxTokenLength }
-                    .forEach { words += it }
-            }
-        return words.take(MaxWordsPerFile)
+    internal fun buildItemWords(item: MediaItem): List<SearchWord> =
+        itemWords(item.displayName, item.bucketName, item.relativePath, item.mimeType)
+
+    /** [buildItemWords] over plain strings, so the weighting is testable. */
+    internal fun itemWords(
+        displayName: String?,
+        bucketName: String?,
+        relativePath: String?,
+        mimeType: String?,
+    ): List<SearchWord> {
+        val words = LinkedHashMap<String, Int>()
+        listOfNotNull(displayName, bucketName, relativePath)
+            .forEach { words.addSearchWords(it, IdentityWeight) }
+        // The type is a weak tag: every JPEG in the library shares it.
+        mimeType?.let { words.addSearchWords(it, LabelWeight) }
+        return words.toSearchWords()
     }
 
     /** The words a metadata block contributes, in display order. */
     internal fun metadataWords(
         label: (Int) -> String,
         sections: List<MetadataSection>,
-    ): List<String> {
-        val words = LinkedHashSet<String>()
+    ): List<SearchWord> {
+        val words = LinkedHashMap<String, Int>()
         sections.forEach { section ->
             section.fields.forEach { field ->
                 val fieldLabel = when (val l = field.label) {
@@ -391,12 +456,29 @@ object MetadataStore {
                     is MetadataValue.Text -> v.text
                     is MetadataValue.Res -> label(v.id)
                 }
-                tokenizeForSearch(fieldLabel).forEach { words += it }
-                tokenizeForSearch(value).forEach { words += it }
+                // A label is what the row is called, a value is what the file
+                // actually carries, so the value is the stronger tag.
+                words.addSearchWords(fieldLabel, LabelWeight)
+                words.addSearchWords(value, ValueWeight)
             }
         }
-        return words.toList()
+        return words.toSearchWords()
     }
+
+    /** Adds [text]'s tokens at [weight], keeping the strongest weight per word. */
+    private fun MutableMap<String, Int>.addSearchWords(text: String, weight: Int) {
+        tokenizeForSearch(text).forEach { token ->
+            if (token.length <= MaxTokenLength) putKeepingStrongest(token, weight)
+        }
+    }
+
+    private fun MutableMap<String, Int>.putKeepingStrongest(word: String, weight: Int) {
+        val known = this[word]
+        if (known == null || weight > known) this[word] = weight
+    }
+
+    private fun Map<String, Int>.toSearchWords(): List<SearchWord> =
+        entries.take(MaxWordsPerFile).map { SearchWord(it.key, it.value) }
 
     private class Helper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
@@ -435,6 +517,7 @@ object MetadataStore {
                 CREATE TABLE $WORD (
                     word TEXT NOT NULL,
                     uri TEXT NOT NULL,
+                    weight INTEGER NOT NULL,
                     PRIMARY KEY (word, uri)
                 ) WITHOUT ROWID
                 """.trimIndent(),
@@ -450,8 +533,9 @@ object MetadataStore {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // The index is derived from the files themselves, so dropping and
-            // rebuilding it on a schema change is correct and cheap.
+            // The index is derived from the files themselves, so dropping it on a
+            // schema change is correct: dropping the stamps is what makes the
+            // next pass re-read every file and fill the new columns.
             db.execSQL("DROP TABLE IF EXISTS $ENTRY")
             db.execSQL("DROP TABLE IF EXISTS $WORD")
             db.execSQL("DROP TABLE IF EXISTS $LEXICON")
