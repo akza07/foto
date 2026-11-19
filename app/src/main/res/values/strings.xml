@@ -11,6 +11,7 @@
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
+    <string name="settings_value_summary">%1$s · %2$s</string>
     <string name="section_display">Display</string>
     <string name="display_refresh_title">Prefer 120Hz refresh rate</string>
     <string name="display_refresh_subtitle">Run the display at up to 120Hz on supported devices.</string>
@@ -18,7 +19,6 @@
     <string name="display_sort_subtitle">How media and folders are ordered.</string>
     <string name="display_grid_title">Grid size</string>
     <string name="display_grid_subtitle">Thumbnail density in the grid.</string>
-    <string name="section_playback">Playback</string>
     <string name="playback_loop_title">Loop videos</string>
     <string name="playback_loop_subtitle">Restart a video when it ends.</string>
     <string name="section_behavior">Behavior</string>
@@ -362,7 +362,8 @@
     <string name="caching_previews">Caching previews</string>
     <string name="indexing_metadata">Indexing metadata</string>
     <string name="fingerprinting_photos">Comparing photos</string>
-    <string name="work_chip_description">%1$s, %2$d of %3$d files done. Tap to see progress.</string>
+    <string name="work_pass_description">%1$s: %2$d of %3$d files done.</string>
+    <string name="work_pass_complete">%1$s: complete.</string>
     <string name="search_indexing_notice">Still indexing metadata — %1$d of %2$d files left. Results update automatically.</string>
     <string name="search_no_results_indexing">No matches yet — %1$d files are still being indexed. Results will appear here automatically.</string>
     <string name="caching_progress_count">%1$d/%2$d</string>

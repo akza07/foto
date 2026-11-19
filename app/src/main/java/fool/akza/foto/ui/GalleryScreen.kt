@@ -127,6 +127,7 @@ import fool.akza.foto.data.DeleteResult
 import fool.akza.foto.data.GalleryEvents
 import fool.akza.foto.data.driveDeleteQueue
 import fool.akza.foto.R
+import fool.akza.foto.ui.settings.SettingsScreen
 import fool.akza.foto.data.MediaFolder
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.GallerySnapshot
@@ -2021,13 +2022,6 @@ fun GalleryScreen(
             total = progress?.total ?: 0,
         )
 
-        // Background-work indicator, positioned once at the root so it covers
-        // both the Albums grid and the open album grid. The search screen reports
-        // the same work inline (with its own notice) and Settings reports it in
-        // its Storage rows, so the pill stays out of the way of both.
-        if (!showSearch && !showSettings) {
-            BackgroundWorkIndicator(modifier = Modifier.fillMaxSize())
-        }
     }
 }
 
@@ -2561,48 +2555,53 @@ private fun MainGalleryGrid(
     FrostedHeaderScaffold(
         enabled = frostEnabled,
         header = {
-            // Reserved header, same height as the album's nav back header, so both
-            // views have identical geometry (no grid/stack offset jump between them).
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(AppBarHeight)
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Cross-fades between browse and selection modes. The weight is
-                // on AnimatedContent — not on the children — because its content
-                // is not laid out by the Row itself.
-                AnimatedContent(
-                    targetState = selection.active,
-                    modifier = Modifier.weight(1f),
-                    transitionSpec = {
-                        (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 8 }) togetherWith
-                            fadeOut(tween(120))
-                    },
-                    label = "appBarMode",
-                ) { isSelecting ->
-                    if (isSelecting) {
-                        SelectionHeader(
-                            count = selection.itemCount,
-                            onExitSelection = onExitSelection,
-                            onSelectAll = onSelectAll,
-                        )
-                    } else {
-                        RootTabsHeader(
-                            tab = tab,
-                            tabFraction = tabFraction,
-                            onTabChange = onTabChange,
-                            sortOrder = sortOrder,
-                            gridSize = gridSize,
-                            onSortOrderChange = onSortOrderChange,
-                            onGridSizeChange = onGridSizeChange,
-                            onSearchClick = onSearchClick,
-                            onSettingsClick = onSettingsClick,
-                        )
+            // Background work (previews, metadata, similarity) extends the bar
+            // with slim loader rows instead of floating over the grid.
+            Column {
+                // Reserved header, same height as the album's nav back header, so both
+                // views have identical geometry (no grid/stack offset jump between them).
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(AppBarHeight)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Cross-fades between browse and selection modes. The weight is
+                    // on AnimatedContent — not on the children — because its content
+                    // is not laid out by the Row itself.
+                    AnimatedContent(
+                        targetState = selection.active,
+                        modifier = Modifier.weight(1f),
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 8 }) togetherWith
+                                fadeOut(tween(120))
+                        },
+                        label = "appBarMode",
+                    ) { isSelecting ->
+                        if (isSelecting) {
+                            SelectionHeader(
+                                count = selection.itemCount,
+                                onExitSelection = onExitSelection,
+                                onSelectAll = onSelectAll,
+                            )
+                        } else {
+                            RootTabsHeader(
+                                tab = tab,
+                                tabFraction = tabFraction,
+                                onTabChange = onTabChange,
+                                sortOrder = sortOrder,
+                                gridSize = gridSize,
+                                onSortOrderChange = onSortOrderChange,
+                                onGridSizeChange = onGridSizeChange,
+                                onSearchClick = onSearchClick,
+                                onSettingsClick = onSettingsClick,
+                            )
+                        }
                     }
                 }
+                BackgroundWorkIndicator()
             }
         },
     ) { gridModifier ->
@@ -3052,7 +3051,10 @@ private fun AlbumGrid(
             // during the fly-in animation, so it's only enabled once the grid settles
             // (phase ~= 1). During the transition a plain translucent scrim is used.
             val hazeEnabled = phase.value >= 0.98f
-            Row(
+            // The loader strip extends the bar inside the same frosted panel,
+            // so background work is reported from the app bar rather than
+            // floating over the grid.
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
@@ -3064,82 +3066,88 @@ private fun AlbumGrid(
                             Modifier
                         },
                     )
-                    .statusBarsPadding()
-                    .height(AppBarHeight)
-                    .padding(horizontal = 4.dp)
                     .graphicsLayer {
                         alpha = headerAlpha
                         translationY = headerOffsetY
                     },
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                AnimatedContent(
-                    targetState = selection.active,
-                    modifier = Modifier.weight(1f),
-                    transitionSpec = {
-                        (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 8 }) togetherWith
-                            fadeOut(tween(120))
-                    },
-                    label = "albumAppBarMode",
-                ) { isSelecting ->
-                    if (isSelecting) {
-                        SelectionHeader(
-                            count = selection.itemCount,
-                            onExitSelection = onExitSelection,
-                            onSelectAll = { onSelectAll(displayItems) },
-                        )
-                    } else {
-                        // Its own Row: AnimatedContent's content is not RowScope,
-                        // so the title's weight needs a Row of its own here.
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.action_back),
-                                    tint = TextPrimary,
-                                )
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = folder.name,
-                                    color = TextPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = pluralStringResource(
-                                        R.plurals.item_count,
-                                        folder.count,
-                                        folder.count,
-                                    ),
-                                    color = TextMuted,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                )
-                            }
-                            IconButton(onClick = onSearchClick) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Search,
-                                    contentDescription = stringResource(R.string.action_search),
-                                    tint = TextPrimary,
-                                    modifier = Modifier.width(24.dp),
-                                )
-                            }
-                            FilterMenuButton(
-                                sortOrder = sortOrder,
-                                gridSize = gridSize,
-                                onSortOrderChange = onSortOrderChange,
-                                onGridSizeChange = onGridSizeChange,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(AppBarHeight)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AnimatedContent(
+                        targetState = selection.active,
+                        modifier = Modifier.weight(1f),
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 8 }) togetherWith
+                                fadeOut(tween(120))
+                        },
+                        label = "albumAppBarMode",
+                    ) { isSelecting ->
+                        if (isSelecting) {
+                            SelectionHeader(
+                                count = selection.itemCount,
+                                onExitSelection = onExitSelection,
+                                onSelectAll = { onSelectAll(displayItems) },
                             )
+                        } else {
+                            // Its own Row: AnimatedContent's content is not RowScope,
+                            // so the title's weight needs a Row of its own here.
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(onClick = onBack) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(R.string.action_back),
+                                        tint = TextPrimary,
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = folder.name,
+                                        color = TextPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = pluralStringResource(
+                                            R.plurals.item_count,
+                                            folder.count,
+                                            folder.count,
+                                        ),
+                                        color = TextMuted,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                                IconButton(onClick = onSearchClick) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Search,
+                                        contentDescription = stringResource(R.string.action_search),
+                                        tint = TextPrimary,
+                                        modifier = Modifier.width(24.dp),
+                                    )
+                                }
+                                FilterMenuButton(
+                                    sortOrder = sortOrder,
+                                    gridSize = gridSize,
+                                    onSortOrderChange = onSortOrderChange,
+                                    onGridSizeChange = onGridSizeChange,
+                                )
+                            }
                         }
                     }
                 }
+                BackgroundWorkIndicator()
             }
         }
     }
