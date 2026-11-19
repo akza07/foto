@@ -1,5 +1,6 @@
 package fool.akza.foto.ui
 
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +23,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +38,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -123,6 +129,8 @@ internal fun SimilarityScreen(
     onRenameGroup: (SimilarityGroup, List<String>) -> Unit,
     onNotSimilar: (SimilarityGroup) -> Unit,
     onOpenSettings: () -> Unit,
+    onThumbPositioned: (Uri, Rect) -> Unit,
+    onThumbDisposed: (Uri) -> Unit,
 ) {
     val context = LocalContext.current
     val settings by SettingsRepository.settings.collectAsState()
@@ -226,6 +234,8 @@ internal fun SimilarityScreen(
                         onKeepBest = { keepTarget = group },
                         onRename = { renameTarget = (index + 1) to group },
                         onNotSimilar = { onNotSimilar(group) },
+                        onThumbPositioned = onThumbPositioned,
+                        onThumbDisposed = onThumbDisposed,
                     )
                 }
             }
@@ -263,6 +273,8 @@ internal fun SimilarityScreen(
             ),
             confirmLabel = stringResource(R.string.similarity_action_keep_best),
             destructive = true,
+            badge = stringResource(R.string.confirm_badge_trash),
+            badgeIcon = Icons.Outlined.Undo,
             onConfirm = {
                 keepTarget = null
                 onKeepBest(group)
@@ -402,6 +414,8 @@ private fun SimilarityGroupCard(
     onKeepBest: () -> Unit,
     onRename: () -> Unit,
     onNotSimilar: () -> Unit,
+    onThumbPositioned: (Uri, Rect) -> Unit,
+    onThumbDisposed: (Uri) -> Unit,
 ) {
     val count = group.size
     Surface(
@@ -480,6 +494,8 @@ private fun SimilarityGroupCard(
                         position = index + 1,
                         total = count,
                         onClick = { onOpen(group.items, index) },
+                        onThumbPositioned = onThumbPositioned,
+                        onThumbDisposed = onThumbDisposed,
                     )
                 }
             }
@@ -533,7 +549,14 @@ private fun GroupThumb(
     position: Int,
     total: Int,
     onClick: () -> Unit,
+    onThumbPositioned: (Uri, Rect) -> Unit,
+    onThumbDisposed: (Uri) -> Unit,
 ) {
+    // Bounds are kept out of state: a scroll frame must not recompose every
+    // thumb just to update a rect the viewer reads once on open.
+    DisposableEffect(item.uri) {
+        onDispose { onThumbDisposed(item.uri) }
+    }
     val name = item.displayName ?: stringResource(R.string.similarity_unnamed_photo)
     val description = stringResource(
         if (isBest) R.string.similarity_best_thumb_description
@@ -555,6 +578,9 @@ private fun GroupThumb(
                 // Default indication: a visible press state, which the previous
                 // `indication = null` suppressed entirely.
                 .clickable(role = Role.Button, onClick = onClick)
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) onThumbPositioned(item.uri, coords.boundsInWindow())
+                }
                 .semantics { contentDescription = description },
             contentAlignment = Alignment.Center,
         ) {

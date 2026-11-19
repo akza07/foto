@@ -60,6 +60,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Settings
@@ -347,6 +349,12 @@ fun GalleryScreen(
     var viewerItems by remember { mutableStateOf<List<MediaItem>?>(null) }
     var viewerIndex by remember { mutableStateOf(0) }
     var viewerSourceRect by remember { mutableStateOf(Rect.Zero) }
+    // Full-screen transitions need the *source* thumbnail's window rect. The
+    // grid publishes its rects into tileRects; group thumbs in the Similarity
+    // cover publish theirs here, so a photo opened from either place zooms out
+    // of the tile the user actually tapped.
+    val similarityRects = remember { mutableMapOf<Uri, Rect>() }
+    var viewerFromSimilarity by remember { mutableStateOf(false) }
     var viewerOpenerUri by remember { mutableStateOf<Uri?>(null) }
     // Item awaiting the viewer's delete slide-out. While set, viewerItems still
     // contains it so the pager can animate to the neighbor; the actual list
@@ -668,6 +676,7 @@ fun GalleryScreen(
         viewerItems = null
         viewerSourceRect = Rect.Zero
         viewerOpenerUri = null
+        viewerFromSimilarity = false
         pendingViewerRemoval = null
     }
 
@@ -675,6 +684,7 @@ fun GalleryScreen(
         viewerItems = list
         viewerIndex = index
         viewerSourceRect = rect
+        viewerFromSimilarity = false
         viewerOpenerUri = list.getOrNull(index)?.uri
         pendingViewerRemoval = null
     }
@@ -1667,7 +1677,15 @@ fun GalleryScreen(
                 // groups against every item rather than the open folder.
                 items = rootGalleryContent?.allItems.orEmpty(),
                 onBack = { showSimilarity = false },
-                onOpen = { list, index -> openViewer(list, index, Rect.Zero) },
+                onOpen = { list, index ->
+                    val uri = list.getOrNull(index)?.uri
+                    openViewer(list, index, uri?.let { similarityRects[it] } ?: Rect.Zero)
+                    // Set after openViewer, which clears it for every other
+                    // entry point into the viewer.
+                    viewerFromSimilarity = true
+                },
+                onThumbPositioned = { uri, rect -> similarityRects[uri] = rect },
+                onThumbDisposed = { uri -> similarityRects.remove(uri) },
                 onKeepBest = keepBestOfGroup,
                 onRenameGroup = renameGroupOf,
                 onNotSimilar = markGroupNotSimilar,
@@ -1756,10 +1774,15 @@ fun GalleryScreen(
             // While Insights or Similar photos covers the gallery its tiles are
             // still composed (and publishing bounds), but they are not visible:
             // fade instead of morphing into a tile behind the opaque cover.
-            val visibleTileRect = if (showInsights || showSimilarity) {
-                null
-            } else {
-                currentViewerUri?.let { tileRects[it] }?.takeIf { rect ->
+            // A viewer opened from the Similarity cover must morph back to the
+            // group thumb, not fade: that thumb is visible behind it. Other
+            // covers (Insights) and a similarity viewer paged to a photo with no
+            // group thumb still fade, because there is no visible source tile.
+            val rectSource = if (viewerFromSimilarity) similarityRects else tileRects
+            val visibleTileRect = when {
+                showInsights -> null
+                showSimilarity && !viewerFromSimilarity -> null
+                else -> currentViewerUri?.let { rectSource[it] }?.takeIf { rect ->
                     rect.right > 0f && rect.bottom > 0f &&
                         rect.left < rootView.width.toFloat() &&
                         rect.top < rootView.height.toFloat()
@@ -1855,6 +1878,11 @@ fun GalleryScreen(
                 ),
                 confirmLabel = stringResource(R.string.action_delete),
                 destructive = true,
+                badge = stringResource(
+                    if (canUndoDelete) R.string.confirm_badge_trash
+                    else R.string.confirm_badge_permanent,
+                ),
+                badgeIcon = if (canUndoDelete) Icons.Outlined.Undo else Icons.Outlined.WarningAmber,
                 onConfirm = {
                     pendingDeleteItem = null
                     requestDelete(deleteTarget)
@@ -1928,6 +1956,11 @@ fun GalleryScreen(
                 ),
                 confirmLabel = stringResource(R.string.action_delete),
                 destructive = true,
+                badge = stringResource(
+                    if (canUndoDelete) R.string.confirm_badge_trash
+                    else R.string.confirm_badge_permanent,
+                ),
+                badgeIcon = if (canUndoDelete) Icons.Outlined.Undo else Icons.Outlined.WarningAmber,
                 onConfirm = {
                     pendingBatchDelete = null
                     requestBatchDelete(batch)
