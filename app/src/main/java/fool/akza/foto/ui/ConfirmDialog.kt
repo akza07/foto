@@ -1,6 +1,8 @@
 package fool.akza.foto.ui
 
-import androidx.activity.compose.BackHandler
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -32,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +50,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import fool.akza.foto.R
 import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.Border
@@ -58,46 +66,112 @@ import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
 
 /**
+ * Blur radius of the dialog backdrop, matching the frosted app bar so both read
+ * as the same material. In pixels at runtime: the app bar's Haze blur is 18dp.
+ */
+private val FrostedBlurRadius = 18.dp
+
+/** Scrim tint over the blurred backdrop — the app bar's frost tint. */
+private const val BlurredScrimAlpha = 0.35f
+
+/** Fallback tint when cross-window blur is unavailable: heavier, so the modal still reads as a layer without the smear. */
+private const val PlainScrimAlpha = 0.7f
+
+/**
  * Shared modal entrance used by every dialog: the dimming scrim fades in while
  * the caller's card blooms in with a small scale+fade, so a modal never pops in
  * a single frame. Tapping the scrim (or anywhere outside the card's own
  * controls) dismisses. The card itself is responsible for its 32dp side margin.
+ *
+ * Hosted in its own window rather than as an in-composition overlay: the
+ * settings sections own their dialogs, and those sections are LazyColumn
+ * items, so an in-composition `fillMaxSize` is measured with an unbounded
+ * main axis — the scrim collapses to nothing and the card renders in the list
+ * flow, stuck below the rows and stacking with every dialog opened. A real
+ * window escapes whatever container hosts it and the modal covers the screen
+ * from anywhere.
+ *
+ * The backdrop is the same material as the frosted app bar: the platform's
+ * cross-window blur (Android 12+) blurs everything behind the dialog while the
+ * scrim tints it — one recipe, 18dp blur + 35% black, so a modal reads as a
+ * deeper layer of the same surface rather than a flat black sheet. Where blur
+ * is unavailable (pre-12 devices, battery saver) the scrim falls back to a
+ * heavier tint that keeps the same legibility without the smear.
  */
 @Composable
 internal fun AnimatedDialog(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    // System back dismisses the dialog before anything behind it (the settings
-    // screen, the viewer or the gallery) gets the event. Registered here so
-    // every modal built on AnimatedDialog inherits it.
-    BackHandler(onBack = onDismiss)
-
-    // Same scale+fade language as the wheel, so a confirm following a radial
-    // action reads as a continuation rather than a pop-up.
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = entered,
-            enter = fadeIn(tween(180)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(AmoledBlack.copy(alpha = 0.7f))
-                    .clickable(onClick = onDismiss, indication = null, interactionSource = null),
-            )
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            // Full-bleed window: the scrim spans edge to edge (status and
+            // navigation bars included) and the IME insets reach the content,
+            // which the rename dialog's imePadding relies on.
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            // The scrim below covers the whole window, so there is no
+            // "outside" for the platform to dismiss on — taps land on the
+            // scrim, which dismisses itself.
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        // Same scale+fade language as the wheel, so a confirm following a radial
+        // action reads as a continuation rather than a pop-up.
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { entered = true }
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        // Decided once at composition, before the first frame: the scrim's
+        // tint depends on it, so a mid-entrance switch would flicker.
+        val blurred = remember {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                runCatching { window?.windowManager?.isCrossWindowBlurEnabled }.getOrNull() == true
         }
-        AnimatedVisibility(
-            visible = entered,
-            modifier = Modifier.align(Alignment.Center),
-            enter = scaleIn(
-                initialScale = 0.92f,
-                animationSpec = tween(240, easing = FastOutSlowInEasing),
-            ) + fadeIn(tween(180)),
-        ) {
-            content()
+        val blurRadiusPx = with(LocalDensity.current) { FrostedBlurRadius.toPx() }.toInt()
+        SideEffect {
+            window?.let { w ->
+                // The platform dim would double the custom scrim, and the default
+                // window background would clip the card's 32dp side margins. No
+                // window animation either — the bloom below is the entrance, so
+                // the platform must not fade on top of it.
+                w.setDimAmount(0f)
+                w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+                w.attributes = w.attributes.also { attrs ->
+                    attrs.windowAnimations = 0
+                    if (blurred) {
+                        attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                        attrs.blurBehindRadius = blurRadiusPx
+                    }
+                }
+            }
+        }
+        Box(modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = entered,
+                enter = fadeIn(tween(180)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            AmoledBlack.copy(
+                                alpha = if (blurred) BlurredScrimAlpha else PlainScrimAlpha,
+                            ),
+                        )
+                        .clickable(onClick = onDismiss, indication = null, interactionSource = null),
+                )
+            }
+            AnimatedVisibility(
+                visible = entered,
+                modifier = Modifier.align(Alignment.Center),
+                enter = scaleIn(
+                    initialScale = 0.92f,
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                ) + fadeIn(tween(180)),
+            ) {
+                content()
+            }
         }
     }
 }
