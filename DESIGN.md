@@ -17,9 +17,10 @@
 2. Search screen
 3. Active selection mode (clears selection first)
 4. Settings root → Folders sub-screen → Trash sub-screen (innermost wins)
-5. Full image/video viewer
-6. Open album stack (nested folder levels)
-7. Albums grid (home, bottom)
+5. Insights and Similar photos covers (mutually exclusive; both sit over the gallery)
+6. Full image/video viewer
+7. Open album stack (nested folder levels)
+8. Albums grid (home, bottom)
 
 **Back behavior summary:**
 
@@ -27,6 +28,7 @@
 - System back in search closes search.
 - System back with selection active exits selection.
 - System back in Folders returns to Settings root; in Trash returns to Settings root; in Settings root returns to underlying gallery/album/viewer.
+- System back in Insights or Similar photos closes that cover and returns to the Albums grid.
 - System back in an album level plays the reverse deck-collapse animation and returns to its parent folder; at the top level it returns to the Albums grid.
 - System back in viewer plays shrink-back-to-tile animation then shows grid/album.
 - Overlays are single-level; the album directory stack is the exception and pops one folder level at a time.
@@ -470,6 +472,12 @@ Real playback via single ExoPlayer per viewer session (no per-page players). Aud
    - Toggle “Remove metadata when sharing photos” / “Shared photos are re-saved without EXIF, GPS, XMP, PNG text or GIF comments. Rotation is kept for still photos; videos are shared unchanged.” (default on; copies live in `cacheDir/share/` and are pruned after 24 h, and rotation is baked into the pixels when a still photo is re-encoded).
    - Toggle “Record viewing time” / “Rank the photos and videos you spend the most time with. Stored on this device.” (default on; off stops new writes, existing history stays).
    - Action “Clear viewing history” subtitle “No viewing history yet” (disabled) or “Remove all recorded viewing time from this device.” trailing item count → destructive confirm (“Clear viewing history?” / “All recorded viewing time will be deleted and Insights will reset. This can’t be undone.”) → wipes the attention table; the Albums tile disappears.
+5a. **Similar photos** (described in §15.1)
+   - Toggle “Scan for similar photos” / “Computes a small fingerprint per photo, on this device.” (default on; off stops hashing and the tile reads “Scanning is off”).
+   - Action+chevron “Matching algorithm” / “How two photos are compared. Changing this re-groups the index.” trailing current label → dialog of the four hashes, each with a one-line explanation, current ticked: Perceptual (pHash, default) / Gradient (dHash) / Average (aHash) / Wavelet (wHash). Selecting re-groups the whole index immediately; the row shows a spinner while that runs.
+   - Action+chevron “Sensitivity” / the chosen preset’s explanation, trailing Strict / Balanced (default) / Loose → dialog. Sets the Hamming-distance budget: 6, 10 or 14 bits of 64.
+   - Action “Rebuild similarity index” subtitle “Re-reads every photo and fingerprints them again.” / “Calculating…” / “N photos fingerprinted.” — while the pass runs it shows **“Comparing photos · N/M”** with the row spinner → non-destructive confirm (“Rebuild the similarity index?” / “Every photo will be read again to compute its fingerprint, and the list of photos you have already sorted out will be forgotten. This can take a few minutes.”) → wipes both similarity tables and reloads.
+   - Action “Photos left out” subtitle “None yet” (disabled) or “N photos you have already sorted out.” → non-destructive confirm (“Include them again?” / “Groups you renamed or cleaned up will start appearing in similar photos again.”) → clears the exclusion set.
 6. **Storage**
    - Action “Clear thumbnail cache” subtitle: “Clearing…” (spinner, disabled) / while the pass runs **“Caching previews · N/M” with the row spinner** / “Calculating…” / “Nothing cached” (disabled) / size (`%.1f MB`/`%.0f KB`/`%d B`) → non-destructive confirm (“Clear thumbnail cache?” / “Cached previews will be deleted …” / Cancel + Clear light) → clears + reloads. The size re-reads itself the moment the pass ends.
    - Action “Clear search index” subtitle: “Clearing…” (spinner, disabled) / while the pass runs **“Indexing metadata · N/M” with the row spinner** / “Calculating…” / “Nothing indexed” (disabled) / “N files · size on this device” (re-read the moment that pass ends, even while previews are still running) → non-destructive confirm (“Clear search index?” / “The words stored for search are deleted and the database is compacted. Your files are untouched, and the index is rebuilt from them the next time your library loads.” / Cancel + Clear light) → empties the tables, `VACUUM`s and checkpoints the WAL (a 3 MB index drops to 32 KB) and does **not** request a rebuild: the index comes back when the library next loads (app start, pull-to-refresh).
@@ -508,6 +516,41 @@ Merged list of Android's system trash (MediaStore `QUERY_ARG_MATCH_TRASHED`, API
 **Lenses:** Most watched = watch count desc → total time → recency; Longest look = longest single visit; Revisited = visit count → recency. Period chips filter by visit start time.
 
 **Settings → Privacy:** “Record viewing time” toggle (default on; off stops new writes, history stays) and “Clear viewing history” (trailing item count, destructive confirm) which wipes the table and hides the tile. Nothing leaves the device; rows older than two years are pruned on the first write per process, and a permanently deleted file's history is dropped from the log so it can't reappear as a dead row or tile preview.
+
+---
+
+## 15.1 Similar photos (near-duplicate detection)
+
+**What it does:** fingerprints every image on the device with a 64-bit perceptual hash, groups photos whose hashes are within a few bits of each other, and offers three cleanup actions per group. Everything runs locally; videos are not candidates (their hash would depend on which frame was sampled).
+
+**Index.** One SQLite row per photo (`similarity.db`, WAL, `synchronous=NORMAL`), keyed by URI and carrying **all four hashes** plus the file's real width/height, byte size and a sharpness figure. A photo is decoded once, at a 64px long edge, and every hash comes out of that one 32×32 luma grid — so switching algorithms re-groups from stored bytes instead of re-reading the library. Rows are only re-read when the file's `lastModified:size` stamp changes, exactly like the search index, and the pass runs in the background behind the same “Comparing photos” pill with the same reader/writer split (many decoders, one committing writer).
+
+**Algorithms** (all 64 bits, all thresholded against a per-photo statistic rather than an absolute value):
+
+- **pHash** — lowest 8×8 block of the 2D DCT-II, thresholded against its own median with the DC term removed. Survives re-encoding and resizing; the default.
+- **dHash** — each cell vs the one to its right on a 9×8 grid. Encodes gradient direction, so exposure and colour shifts leave it alone.
+- **aHash** — 8×8 cells vs the mean. Cheapest, most tolerant of small crops.
+- **wHash** — two levels of Haar low-pass to 8×8, thresholded against the median. Keeps edges, drops smooth gradients.
+
+A flat frame hashes identically at any brightness: pHash's threshold carries an epsilon scaled by the DC magnitude, which puts the cut far below real signal but far above the floating-point dust that would otherwise turn a blank wall into random bits.
+
+**Grouping.** The hash is split into `sensitivity + 1` chunks and only photos agreeing exactly on one chunk are compared. That is exact, not a heuristic: if two hashes differ in at most `d` bits and the hash has `d + 1` chunks, at least one chunk must be identical. Pairs within the budget are merged with a disjoint-set forest, so a burst is one group rather than a chain of pairs. Groups are ordered largest first; members are ordered by quality score (resolution dominates, then sharpness, then bytes-per-pixel) so the copy worth keeping is always `members[0]`, with the URI as a final tiebreak to keep the ranking stable between runs.
+
+**Smart tile:** second cell of the Albums grid, immediately after Insights and built from the same recipe (blurred best-copy backdrop at 28dp scaled 1.2× — API 31+ only, plain surface below; 52dp black-38% disc holding a `FilterNone` glyph; “Similar” + caption). The caption is “N groups”, or **“None found”** when there are no duplicates, “Scanning…” while the first pass runs, and “Scanning is off” when the toggle is disabled. The tile therefore stays visible and reads as empty rather than vanishing, so the feature is discoverable before the first duplicate exists. It is not a selection unit.
+
+**Screen** (opaque cover, slides/fades like Settings; back returns to the Albums grid): frosted header “Similar photos” + back. Summary card (“N groups” 30sp SemiBold, “X photos in Y groups” 13sp muted, index status 12sp: “Scanning…” or “N photos fingerprinted.”), then the current algorithm's one-line explanation 12sp muted. Then one 12dp card per group: “Group N” 15sp Medium + “P photos · M% match” 12sp muted; a horizontally scrollable row of 84dp thumbs 10dp corners, the best copy carrying a “Best” pill (black on light, bottom-start); and a horizontally scrollable row of pill actions — **Keep best**, **Rename group**, **Not similar**. Tapping a thumb opens the viewer on that group at that position with `Rect.Zero` (fade, no tile morph while the cover is up). Footer: “Fingerprints are computed and stored only on this device.” A capped grouping pass says so (“The list was capped for speed; some groups may be missing.”) instead of implying completeness.
+
+**Empty states:** “No similar photos” / “Photos that look like copies of each other show up here once the scan is done.” while indexing reads “Comparing photos…”; with the toggle off, “Scanning is off” / “Turn on “Scan for similar photos” in Settings to find duplicates.”
+
+**Actions.** Each one records the group so it never resurfaces:
+
+1. **Keep best** — destructive confirm naming what stays and how many go (“Delete the duplicates?” / “The best copy stays. N photos will be deleted. Files go to the trash, so this can be undone.” / Cancel + Keep best red). The survivor is written to the exclusion table first, then the rest go through the normal trash path (system trash for MediaStore, Foto's private trash for SAF documents) with the usual Undo bar.
+2. **Rename group** — dialog with the fixed pattern and a first…last preview. Every member is renamed to `Foto_<yyyyMMdd>_<group>_<member>.<ext>` (capture date of the best copy, falling back to date added; 2-digit per-batch group and member counters; the member's own extension, lowercased and defaulting to `.jpg`). Nothing is editable — the pattern is predefined. MediaStore files are renamed with a **single** write-consent request covering the whole group, so consent is asked at most once; the retry after consent only revisits the files that were refused. Renamed copies are recorded as excluded.
+3. **Not similar** — records every member as excluded and toasts “Left out of similar photos”.
+
+**Exclusions** are stored as rows holding both the URI *and* the canonical path, because a MediaStore rename keeps the URI while changing the path and a SAF rename changes the URI — one alone would let a renamed group come back. “Photos left out” in Settings counts them and can clear the whole set.
+
+**Settings → Similar photos:** the toggle, the algorithm picker, the sensitivity picker, “Rebuild similarity index” and “Photos left out”, as listed in §14.
 
 ---
 

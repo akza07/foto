@@ -141,6 +141,11 @@ import fool.akza.foto.data.SettingsRepository
 import fool.akza.foto.data.attention.AttentionRepository
 import fool.akza.foto.data.attention.AttentionTile
 import fool.akza.foto.data.attention.attentionKey
+import fool.akza.foto.data.similarity.SimilarityGroup
+import fool.akza.foto.data.RenamedItem
+import fool.akza.foto.data.similarity.SimilarityIndex
+import fool.akza.foto.data.similarity.SimilarityIndexer
+import fool.akza.foto.data.similarity.SimilarityStore
 import fool.akza.foto.data.SystemTrash
 import fool.akza.foto.data.mediaCollectionUri
 import fool.akza.foto.data.MediaSort
@@ -259,6 +264,18 @@ private data class PendingRename(
     val afterConsent: Boolean = false,
 )
 
+/**
+ * A whole duplicate group's rename waiting on the system write-consent dialog.
+ *
+ * Kept separate from [PendingRename] because one sender is requested for the
+ * entire batch: retrying item by item would raise the prompt once per file.
+ */
+private data class PendingGroupRename(
+    val items: List<MediaItem>,
+    val names: List<String>,
+    val afterConsent: Boolean = false,
+)
+
 // Transition timings.
 private const val ForwardDurationMs = 320
 private const val ReverseDurationMs = 260
@@ -368,6 +385,7 @@ fun GalleryScreen(
     var selection by remember { mutableStateOf<SelectionState>(SelectionState()) }
     var showSearch by remember { mutableStateOf(false) }
     var showInsights by remember { mutableStateOf(false) }
+    var showSimilarity by remember { mutableStateOf(false) }
     // Root surface: the chronological Photos timeline is the default gallery
     // view; Albums keeps the folder-first grid (and the Insights tile).
     var rootTab by remember { mutableStateOf(RootTab.PHOTOS) }
@@ -378,6 +396,13 @@ fun GalleryScreen(
     LaunchedEffect(attentionVersion) {
         insightsTile = AttentionRepository.tile(context)
     }
+    // Similarity smart tile, refreshed when the index or the matching settings
+    // change. The album grid only needs the headline count and one preview, so
+    // this is the same snapshot the similarity screen builds, taken early.
+    val similarityVersion by SimilarityStore.version.collectAsState()
+    val similarityGeneration by SimilarityIndexer.generation.collectAsState()
+    val similarityProgress by SimilarityIndexer.progress.collectAsState()
+    var similarityTile by remember { mutableStateOf(SimilarityTileState()) }
     // Full library (folders + loose), used for name search. Populated by the
     // same pass that warms the thumbnail cache.
     var allItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
@@ -583,6 +608,44 @@ fun GalleryScreen(
         MetadataIndexer.sync(context, loaded, complete = !snapshot.provisional)
     }
 
+    // Keep the similarity signatures in step with the library, for the same
+    // reason and with the same incremental stamp check as the metadata index.
+    LaunchedEffect(allItems, similarityVersion, appSettings.similarityIndexing) {
+        if (!appSettings.similarityIndexing || allItems.isEmpty()) return@LaunchedEffect
+        SimilarityIndexer.sync(
+            context,
+            allItems,
+            complete = visibleContent?.provisional != true,
+        )
+    }
+
+    // The albums tile. Grouping is cheap relative to hashing, but it still walks
+    // the library, so it runs off a change in the index or in the settings — never
+    // on a recomposition.
+    LaunchedEffect(
+        similarityVersion,
+        similarityGeneration,
+        appSettings.similarityAlgorithm,
+        appSettings.similaritySensitivity,
+        appSettings.similarityIndexing,
+        allItems,
+    ) {
+        similarityTile = if (!appSettings.similarityIndexing) {
+            SimilarityTileState(groupCount = 0, disabled = true)
+        } else {
+            val snapshot = SimilarityIndex.snapshot(
+                context = context,
+                items = allItems,
+                algorithm = appSettings.similarityAlgorithm,
+                sensitivity = appSettings.similaritySensitivity,
+            )
+            SimilarityTileState(
+                groupCount = snapshot.groups.size,
+                preview = snapshot.groups.firstOrNull()?.best,
+            )
+        }
+    }
+
     val closeFolder = {
         if (openFolder != null && !closing) {
             closing = true
@@ -732,12 +795,15 @@ fun GalleryScreen(
     // BackHandler so system back runs the animated scale-out instead of removing
     // the viewer in a single frame.
     BackHandler(
-        enabled = isSelecting || openFolder != null || showSettings || showSearch || showInsights,
+        enabled = isSelecting || openFolder != null || showSettings || showSearch ||
+            showInsights || showSimilarity,
         onBack = {
             if (showSearch) {
                 showSearch = false
             } else if (showInsights) {
                 showInsights = false
+            } else if (showSimilarity) {
+                showSimilarity = false
             } else if (isSelecting) {
                 clearSelection()
             } else if (showSettings) {
@@ -810,6 +876,8 @@ fun GalleryScreen(
     // Rename waiting on a system write-consent dialog, plus its retry trigger.
     var pendingRename by remember { mutableStateOf<PendingRename?>(null) }
     var renameAfterConsent by remember { mutableStateOf<PendingRename?>(null) }
+    var pendingGroupRename by remember { mutableStateOf<PendingGroupRename?>(null) }
+    var groupRenameAfterConsent by remember { mutableStateOf<PendingGroupRename?>(null) }
     // Viewer item currently shown in the rename dialog.
     var renameItem by remember { mutableStateOf<MediaItem?>(null) }
     // Items the Undo bar can put back into the library.
@@ -945,6 +1013,25 @@ fun GalleryScreen(
         reload()
     }
 
+    /**
+     * The same bookkeeping as [applyRename] for a whole group, without the toast
+     * or the reload: the caller words one message for the batch and reloads once.
+     *
+     * Only the parts that are keyed by URI need to move — MediaStore renames keep
+     * their URI, so most of this is a no-op for them.
+     */
+    val applyRenameBatch = { renamed: List<RenamedItem> ->
+        renamed.forEach { (original, item) ->
+            if (original.uri != item.uri) {
+                ThumbCache.evict(original.uri)
+                VideoPosterMemory.remove(original.uri)
+            }
+            scope.launch { AttentionRepository.rekey(context, original.attentionKey(), item) }
+        }
+        val byUri = renamed.associate { (original, item) -> original.uri to item }
+        viewerItems = viewerItems?.map { item -> byUri[item.uri] ?: item }
+    }
+
     // API 29 only: MediaStore requires a per-item RecoverableSecurityException
     // consent, and there is no trash to fall back on. Walk [queue] deleting
     // directly; the first item that needs approval arms the launcher.
@@ -983,10 +1070,12 @@ fun GalleryScreen(
         val restoring = pendingRestoreItems
         val api29 = pendingDeleteItems
         val renaming = pendingRename
+        val groupRenaming = pendingGroupRename
         pendingTrashItems = emptyList()
         pendingRestoreItems = emptyList()
         pendingDeleteItems = emptyList()
         pendingRename = null
+        pendingGroupRename = null
         // The app-side copy work (if any) is done once the provider dialog returns.
         deleteProgress = null
         busyMessage = null
@@ -1001,12 +1090,18 @@ fun GalleryScreen(
                 toastKey += 1
                 toastMessage = UiText.Res(R.string.rename_canceled)
             }
+            if (groupRenaming != null) {
+                toastKey += 1
+                toastMessage = UiText.Res(R.string.rename_canceled)
+            }
             return@rememberLauncherForActivityResult
         }
         when {
             // The write consent was granted: retry the rename once. A second
             // consent request is treated as a failure instead of looping.
             renaming != null -> renameAfterConsent = renaming.copy(afterConsent = true)
+            groupRenaming != null ->
+                groupRenameAfterConsent = groupRenaming.copy(afterConsent = true)
             // The provider has already moved these into the system trash.
             trashing.isNotEmpty() -> {
                 removeDeletedBatch(trashing)
@@ -1064,6 +1159,63 @@ fun GalleryScreen(
         renameAfterConsent = null
         performRename(request.item, request.newName, afterConsent = true)
     }
+
+    // ── Similar photos ────────────────────────────────────────────────────
+    // Renaming a group gives every member the predefined name. One write-consent
+    // request covers the whole group, so consent is asked at most once.
+    suspend fun performGroupRename(items: List<MediaItem>, names: List<String>) {
+        busyMessage = UiText.Res(R.string.similarity_action_rename_group)
+        val result = try {
+            MediaRepository.renameBatch(context, items.zip(names))
+        } finally {
+            busyMessage = null
+        }
+
+        if (result.renamed.isNotEmpty()) {
+            // A renamed group is done with: remembering it here (by URI and by
+            // path) is what stops it coming back as a similar candidate after
+            // the provider hands out new names.
+            SimilarityStore.exclude(
+                context,
+                result.renamed.map { it.item },
+                SimilarityStore.ExclusionReason.RENAMED,
+            )
+            applyRenameBatch(result.renamed)
+            toastKey += 1
+            toastMessage = UiText.Qty(R.plurals.similarity_renamed, result.renamed.size)
+        }
+        if (result.failed.isNotEmpty() && result.consent == null) {
+            toastKey += 1
+            toastMessage = UiText.Qty(R.plurals.similarity_rename_failed, result.failed.size)
+        }
+
+        val consent = result.consent
+        if (consent != null) {
+            // Retry only what was refused, and only with the names meant for
+            // those files: renaming an already-renamed file to its own new name
+            // fails on SAF providers ("already exists").
+            val failedUris = result.failed.map { it.uri }.toSet()
+            val retry = items.zip(names).filter { (item, _) -> item.uri in failedUris }
+            pendingGroupRename = PendingGroupRename(
+                items = retry.map { it.first },
+                names = retry.map { it.second },
+            )
+            consentLauncher.launch(
+                androidx.activity.result.IntentSenderRequest.Builder(consent).build(),
+            )
+        } else {
+            reload()
+        }
+    }
+
+    LaunchedEffect(groupRenameAfterConsent) {
+        val request = groupRenameAfterConsent ?: return@LaunchedEffect
+        groupRenameAfterConsent = null
+        performGroupRename(request.items, request.names)
+    }
+
+    // The duplicate actions live below, after [trashAndDelete]: Kotlin requires a
+    // local value to be declared before the lambda that captures it.
 
     // Undo restores both kinds of trash: SAF documents come back from Foto's
     // private trash, MediaStore items from Android's system trash.
@@ -1187,6 +1339,37 @@ fun GalleryScreen(
         // so its current page cannot diverge from the item being deleted.
         viewerDeleteInFlightUri = item.uri
         trashAndDelete(listOf(item))
+    }
+
+    // ── Similar photos ──────────────────────────────────────────────────────
+    // "Keep best": the group's ranked head survives and the rest go to the
+    // trash. The survivor is excluded as well, so the group cannot come back
+    // through a stale signature once the user undoes the delete.
+    val keepBestOfGroup: (SimilarityGroup) -> Unit = { group ->
+        scope.launch {
+            SimilarityStore.exclude(
+                context,
+                listOf(group.best),
+                SimilarityStore.ExclusionReason.KEPT,
+            )
+        }
+        trashAndDelete(group.duplicates)
+    }
+
+    val renameGroupOf: (SimilarityGroup, List<String>) -> Unit = { group, names ->
+        scope.launch { performGroupRename(group.items, names) }
+    }
+
+    val markGroupNotSimilar: (SimilarityGroup) -> Unit = { group ->
+        scope.launch {
+            SimilarityStore.exclude(
+                context,
+                group.items,
+                SimilarityStore.ExclusionReason.NOT_SIMILAR,
+            )
+            toastKey += 1
+            toastMessage = UiText.Res(R.string.similarity_not_similar_done)
+        }
     }
 
     // True when the in-app confirm dialog adds information the system won't.
@@ -1378,6 +1561,9 @@ fun GalleryScreen(
             onTabChange = { rootTab = it },
             insights = insightsTile,
             onInsightsClick = { if (directoryStack.isEmpty()) showInsights = true },
+            similarity = similarityTile,
+            similarityIndexing = similarityProgress.isIndexing,
+            onSimilarityClick = { if (directoryStack.isEmpty()) showSimilarity = true },
             minTileSize = appSettings.gridSize.minTileDp.dp,
             sortOrder = appSettings.sortOrder,
             gridSize = appSettings.gridSize,
@@ -1389,7 +1575,7 @@ fun GalleryScreen(
             // A swipe only switches tabs on the root surface itself: not while a
             // folder level, selection or a full-screen panel is on top.
             tabSwipeEnabled = directoryStack.isEmpty() &&
-                !showSettings && !showSearch && !showInsights,
+                !showSettings && !showSearch && !showInsights && !showSimilarity,
             selection = selection,
             onToggleSelect = { if (directoryStack.isEmpty()) toggleSelect(it) },
             onToggleFolder = { if (directoryStack.isEmpty()) toggleSelectFolder(it) },
@@ -1430,7 +1616,7 @@ fun GalleryScreen(
             // hidden behind the opaque viewer, but keeping the haze warm means the
             // entry and exit never reveal a transparent-then-blurred header.
             frostEnabled = (directoryStack.isEmpty() || directoryStack.size == 1 && closing) &&
-                !showSettings && !showSearch && !showInsights,
+                !showSettings && !showSearch && !showInsights && !showSimilarity,
         )
 
         androidx.compose.animation.AnimatedVisibility(
@@ -1461,6 +1647,23 @@ fun GalleryScreen(
                 // The viewer draws above Insights, so closing it reveals the
                 // ranked list again; no source rect means a clean fade in/out.
                 onOpen = { list, index -> openViewer(list, index, Rect.Zero) },
+            )
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showSimilarity,
+            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+        ) {
+            SimilarityScreen(
+                // The index covers the whole library, so the screen resolves its
+                // groups against every item rather than the open folder.
+                items = rootGalleryContent?.allItems.orEmpty(),
+                onBack = { showSimilarity = false },
+                onOpen = { list, index -> openViewer(list, index, Rect.Zero) },
+                onKeepBest = keepBestOfGroup,
+                onRenameGroup = renameGroupOf,
+                onNotSimilar = markGroupNotSimilar,
             )
         }
 
@@ -1539,10 +1742,10 @@ fun GalleryScreen(
             // in that case the viewer fades out instead of flying to its opener.
             val currentViewerUri =
                 viewing.getOrNull(viewerIndex.coerceIn(0, viewing.lastIndex))?.uri
-            // While Insights covers the gallery its tiles are still composed
-            // (and publishing bounds), but they are not visible: fade instead of
-            // morphing into a tile that sits behind the opaque cover.
-            val visibleTileRect = if (showInsights) {
+            // While Insights or Similar photos covers the gallery its tiles are
+            // still composed (and publishing bounds), but they are not visible:
+            // fade instead of morphing into a tile behind the opaque cover.
+            val visibleTileRect = if (showInsights || showSimilarity) {
                 null
             } else {
                 currentViewerUri?.let { tileRects[it] }?.takeIf { rect ->
@@ -2233,6 +2436,9 @@ private fun MainGalleryGrid(
     tabSwipeEnabled: Boolean = true,
     insights: AttentionTile? = null,
     onInsightsClick: () -> Unit = {},
+    similarity: SimilarityTileState? = null,
+    similarityIndexing: Boolean = false,
+    onSimilarityClick: () -> Unit = {},
 ) {
     val gridState = rememberLazyGridState()
     val timelineGridState = rememberLazyGridState()
@@ -2473,6 +2679,24 @@ private fun MainGalleryGrid(
                                 tile = tile,
                                 onClick = onInsightsClick,
                                 // Deletes/reloads reflow the grid instead of jumping.
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(180),
+                                    fadeOutSpec = tween(180),
+                                ),
+                            )
+                        }
+                    }
+                    // Sits directly beside Insights: the two are the albums
+                    // grid's computed views, and they read as a pair. Always
+                    // present once the index has an answer, even when there is
+                    // nothing to show — the tile says "None found" rather than
+                    // vanishing.
+                    similarity?.takeIf { !selection.active }?.let { tile ->
+                        item(key = "similarity") {
+                            SimilarityTile(
+                                state = tile,
+                                isIndexing = similarityIndexing,
+                                onClick = onSimilarityClick,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(180),
                                     fadeOutSpec = tween(180),

@@ -65,6 +65,10 @@ import fool.akza.foto.data.MetadataStore
 import fool.akza.foto.data.SelectionActionPlacement
 import fool.akza.foto.data.SettingsRepository
 import fool.akza.foto.data.attention.AttentionRepository
+import fool.akza.foto.data.similarity.SimilarityAlgorithm
+import fool.akza.foto.data.similarity.SimilarityIndexer
+import fool.akza.foto.data.similarity.SimilaritySensitivity
+import fool.akza.foto.data.similarity.SimilarityStore
 import fool.akza.foto.data.TrashRepository
 import fool.akza.foto.data.thumbnails.ThumbCache
 import fool.akza.foto.data.thumbnails.VideoFrameCache
@@ -175,6 +179,15 @@ private fun SettingsRoot(
     var showSortDialog by remember { mutableStateOf(false) }
     var showGridDialog by remember { mutableStateOf(false) }
     var showSelectionPlacementDialog by remember { mutableStateOf(false) }
+    var showSimilarityAlgorithmDialog by remember { mutableStateOf(false) }
+    var showSimilaritySensitivityDialog by remember { mutableStateOf(false) }
+    var showRebuildSimilarityConfirm by remember { mutableStateOf(false) }
+    var showResetExclusionsConfirm by remember { mutableStateOf(false) }
+    // Similarity index summary; null while loading.
+    var similarityPhotos by remember { mutableStateOf<Int?>(null) }
+    var similarityExcluded by remember { mutableStateOf(0) }
+    val similarityIndexing by SimilarityIndexer.progress.collectAsState()
+    val similarityVersion by SimilarityStore.version.collectAsState()
     // App-private trash summary; null while loading.
     var trashCount by remember { mutableStateOf<Int?>(null) }
     var trashBytes by remember { mutableStateOf(0L) }
@@ -229,6 +242,17 @@ private fun SettingsRoot(
 
     LaunchedEffect(attentionVersion) {
         historySessions = AttentionRepository.summary(context).sessions
+    }
+
+    // The similarity rows report two counts that change on every index pass, so
+    // they are re-read whenever the store changes rather than only on open.
+    LaunchedEffect(similarityVersion, similarityIndexing.isIndexing) {
+        if (!similarityIndexing.isIndexing) {
+            similarityPhotos = withContext(Dispatchers.IO) { SimilarityStore.count(context) }
+            similarityExcluded = withContext(Dispatchers.IO) {
+                SimilarityStore.excludedCount(context)
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -452,6 +476,81 @@ private fun SettingsRoot(
                     )
                 }
             }
+            // ── Similar photos ─────────────────────────────────────
+            item { SettingsSectionHeader(title = stringResource(R.string.section_similarity), topPadding = 16.dp) }
+            item {
+                SettingsGroup {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.similarity_indexing_title),
+                        subtitle = stringResource(R.string.similarity_indexing_subtitle),
+                        checked = settings.similarityIndexing,
+                        onCheckedChange = {
+                            SettingsRepository.setSimilarityIndexing(it)
+                            onSettingsChanged()
+                        },
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        title = stringResource(R.string.similarity_algorithm_title),
+                        subtitle = stringResource(R.string.similarity_algorithm_subtitle),
+                        trailingText = stringResource(settings.similarityAlgorithm.labelRes),
+                        // Changing the algorithm re-groups the whole index, so the
+                        // row reports progress while that happens instead of
+                        // appearing to do nothing.
+                        showChevron = !similarityIndexing.isIndexing,
+                        loading = similarityIndexing.isIndexing,
+                        enabled = settings.similarityIndexing,
+                        onClick = { showSimilarityAlgorithmDialog = true },
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        title = stringResource(R.string.similarity_sensitivity_title),
+                        subtitle = stringResource(settings.similaritySensitivity.descriptionRes),
+                        trailingText = stringResource(settings.similaritySensitivity.labelRes),
+                        enabled = settings.similarityIndexing,
+                        onClick = { showSimilaritySensitivityDialog = true },
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        title = stringResource(R.string.similarity_rebuild_title),
+                        subtitle = when {
+                            similarityIndexing.isIndexing -> stringResource(
+                                R.string.work_progress_summary,
+                                stringResource(R.string.fingerprinting_photos),
+                                similarityIndexing.done,
+                                similarityIndexing.total,
+                            )
+                            similarityPhotos == null ->
+                                stringResource(R.string.storage_calculating)
+                            similarityPhotos == 0 ->
+                                stringResource(R.string.similarity_rebuild_subtitle_zero)
+                            else -> {
+                                val n = similarityPhotos!!
+                                pluralStringResource(R.plurals.similarity_indexed_photos, n, n)
+                            }
+                        },
+                        enabled = settings.similarityIndexing && !similarityIndexing.isIndexing,
+                        showChevron = !similarityIndexing.isIndexing,
+                        loading = similarityIndexing.isIndexing,
+                        onClick = { showRebuildSimilarityConfirm = true },
+                    )
+                    SettingsDivider()
+                    SettingsActionRow(
+                        title = stringResource(R.string.similarity_excluded_title),
+                        subtitle = if (similarityExcluded == 0) {
+                            stringResource(R.string.similarity_excluded_none)
+                        } else {
+                            pluralStringResource(
+                                R.plurals.similarity_excluded_count,
+                                similarityExcluded,
+                                similarityExcluded,
+                            )
+                        },
+                        enabled = similarityExcluded > 0,
+                        onClick = { showResetExclusionsConfirm = true },
+                    )
+                }
+            }
             // ── About ────────────────────────────────────────────────
             item { SettingsSectionHeader(title = stringResource(R.string.section_about), topPadding = 16.dp) }
             item {
@@ -600,15 +699,96 @@ private fun SettingsRoot(
             onDismiss = { showGridDialog = false },
         )
     }
+
+    if (showSimilarityAlgorithmDialog) {
+        OptionPickerDialog(
+            title = stringResource(R.string.similarity_algorithm_title),
+            options = SimilarityAlgorithm.entries,
+            current = settings.similarityAlgorithm,
+            labelRes = { it.labelRes },
+            subtitleRes = { it.descriptionRes },
+            onSelect = { algorithm ->
+                showSimilarityAlgorithmDialog = false
+                // Re-groups the whole index against the newly chosen hash. The
+                // hashes themselves are already stored, so this is a re-read and
+                // a re-compare, not a re-scan of every photo.
+                SettingsRepository.setSimilarityAlgorithm(algorithm)
+                SimilarityIndexer.regroup()
+                onSettingsChanged()
+            },
+            onDismiss = { showSimilarityAlgorithmDialog = false },
+        )
+    }
+
+    if (showSimilaritySensitivityDialog) {
+        OptionPickerDialog(
+            title = stringResource(R.string.similarity_sensitivity_title),
+            options = SimilaritySensitivity.entries,
+            current = settings.similaritySensitivity,
+            labelRes = { it.labelRes },
+            subtitleRes = { it.descriptionRes },
+            onSelect = { sensitivity ->
+                showSimilaritySensitivityDialog = false
+                SettingsRepository.setSimilaritySensitivity(sensitivity)
+                SimilarityIndexer.regroup()
+                onSettingsChanged()
+            },
+            onDismiss = { showSimilaritySensitivityDialog = false },
+        )
+    }
+
+    if (showRebuildSimilarityConfirm) {
+        ConfirmDialog(
+            title = stringResource(R.string.similarity_rebuild_confirm_title),
+            message = stringResource(R.string.similarity_rebuild_confirm_message),
+            confirmLabel = stringResource(R.string.similarity_rebuild_title),
+            destructive = false,
+            onConfirm = {
+                showRebuildSimilarityConfirm = false
+                similarityPhotos = 0
+                similarityExcluded = 0
+                SimilarityStore.invalidate(context)
+                SimilarityIndexer.regroup()
+                // The next pass is driven by the gallery's reload effect, which
+                // owns the item list.
+                GalleryEvents.requestReload()
+                onSettingsChanged()
+            },
+            onDismiss = { showRebuildSimilarityConfirm = false },
+        )
+    }
+
+    if (showResetExclusionsConfirm) {
+        ConfirmDialog(
+            title = stringResource(R.string.similarity_excluded_confirm_title),
+            message = stringResource(R.string.similarity_excluded_confirm_message),
+            confirmLabel = stringResource(R.string.action_clear),
+            destructive = false,
+            onConfirm = {
+                showResetExclusionsConfirm = false
+                similarityExcluded = 0
+                scope.launch {
+                    SimilarityStore.clearExclusions(context)
+                    onSettingsChanged()
+                }
+            },
+            onDismiss = { showResetExclusionsConfirm = false },
+        )
+    }
 }
 
-/** Simple single-choice dialog reused by the sort/grid/selection-placement rows. */
+/**
+ * Simple single-choice dialog reused by the sort/grid/selection-placement and
+ * similarity rows. [subtitleRes] is optional: the algorithm picker uses it to
+ * explain what each choice does, the others have nothing to add.
+ */
 @Composable
 private fun <T> OptionPickerDialog(
     title: String,
     options: List<T>,
     current: T,
     labelRes: (T) -> Int,
+    subtitleRes: ((T) -> Int)? = null,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -631,27 +811,46 @@ private fun <T> OptionPickerDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 options.forEach { option ->
-                    Row(
+                    // One block per option, so the explanatory subtitle with the
+                    // algorithm picker is part of the touch target instead of a
+                    // dead strip under it.
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onSelect(option) }
                             .padding(horizontal = 8.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = stringResource(labelRes(option)),
-                            color = if (option == current) TextPrimary else TextMuted,
-                            fontSize = 15.sp,
-                            fontWeight = if (option == current) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (option == current) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = stringResource(R.string.selection_selected),
-                                tint = TextPrimary,
-                                modifier = Modifier.size(18.dp),
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(labelRes(option)),
+                                color = if (option == current) TextPrimary else TextMuted,
+                                fontSize = 15.sp,
+                                fontWeight = if (option == current) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (option == current) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = stringResource(
+                                        R.string.selection_selected,
+                                    ),
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        if (subtitleRes != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = stringResource(subtitleRes(option)),
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
                             )
                         }
                     }

@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
 import fool.akza.foto.data.MetadataIndexer
+import fool.akza.foto.data.similarity.SimilarityIndexer
 import fool.akza.foto.data.thumbnails.ThumbCache
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
@@ -126,6 +127,7 @@ private const val CompletedGraceMs = 300L
 fun BackgroundWorkIndicator(modifier: Modifier = Modifier) {
     val thumbs by ThumbCache.progress.collectAsState()
     val metadata by MetadataIndexer.progress.collectAsState()
+    val similarity by SimilarityIndexer.progress.collectAsState()
 
     BoxWithConstraints(
         modifier = modifier
@@ -149,6 +151,16 @@ fun BackgroundWorkIndicator(modifier: Modifier = Modifier) {
                 done = metadata.done,
                 total = metadata.total,
                 active = metadata.isIndexing,
+                availableWidth = rowWidth,
+            )
+            // Fingerprinting reads pixels rather than headers, so it is the
+            // heaviest of the three and runs last: the grid is already drawable
+            // by the time it starts.
+            PassRow(
+                label = R.string.fingerprinting_photos,
+                done = similarity.done,
+                total = similarity.total,
+                active = similarity.isIndexing,
                 availableWidth = rowWidth,
             )
         }

@@ -1,0 +1,177 @@
+package fool.akza.foto.data.similarity
+
+/**
+ * One photo's perceptual signature, reduced to what grouping needs. Framework
+ * free so grouping can be unit tested on the JVM.
+ */
+internal data class SimilarityCandidate(
+    /** Stable identity of the photo (the MediaItem URI, as a string). */
+    val uri: String,
+    val hash: Long,
+    val width: Int = 0,
+    val height: Int = 0,
+    val bytes: Long = 0L,
+    val sharpness: Double = 0.0,
+) {
+    val qualityScore: Double
+        get() = PerceptualHash.qualityScore(width, height, bytes, sharpness)
+}
+
+/**
+ * A set of photos that look like each other. [members] is sorted best-first, so
+ * `members.first()` is the copy worth keeping and the rest are the duplicates.
+ */
+internal data class CandidateGroup(
+    val members: List<SimilarityCandidate>,
+    /** Hamming distance from [members]' first entry to its closest neighbour. */
+    val matchDistance: Int,
+) {
+    val best: SimilarityCandidate get() = members.first()
+
+    /** Rounded exactly like [PerceptualHash.similarityPercent], so a row caption
+     *  and the summary can never disagree by a point. */
+    val matchPercent: Int
+        get() {
+            val matching = PerceptualHash.BITS - matchDistance
+            return (matching * 100 + PerceptualHash.BITS / 2) / PerceptualHash.BITS
+        }
+}
+
+/** Outcome of a grouping pass. [truncated] means the comparison budget ran out. */
+internal data class GroupingResult(
+    val groups: List<CandidateGroup>,
+    val truncated: Boolean = false,
+)
+
+/**
+ * Turns per-photo hashes into duplicate groups.
+ *
+ * Comparing every pair is O(n²) — 10k photos is 50M Hamming distances — so the
+ * 64-bit hash is split into `maxDistance + 1` chunks and only photos agreeing
+ * exactly on one chunk are compared. That is not a heuristic that can miss a
+ * match: if two hashes differ in at most `d` bits and the hash is split into
+ * `d + 1` chunks, at least one chunk must be identical, because otherwise the
+ * `d` differing bits would have to be spread over more than `d` chunks. Recall
+ * is therefore exact for the configured threshold, and the buckets stay small.
+ *
+ * Members within a group are ranked by [PerceptualHash.qualityScore] so the
+ * "keep the good one" action never has to re-derive which copy is better.
+ */
+internal object SimilarityGrouping {
+
+    /**
+     * Hard ceiling on Hamming comparisons in one pass. Real libraries need a
+     * few thousand; the cap only exists so a pathological bucket (every photo
+     * hashing to the same value, e.g. a folder of black frames) cannot hang the
+     * UI thread of a pass. Exceeding it is reported, never silent.
+     */
+    const val MaxComparisons = 4_000_000
+
+    fun group(
+        candidates: List<SimilarityCandidate>,
+        maxDistance: Int,
+    ): GroupingResult {
+        if (candidates.size < 2) return GroupingResult(emptyList())
+        val threshold = maxDistance.coerceIn(0, PerceptualHash.BITS)
+
+        // Deterministic input order: bucket order must not depend on the
+        // library scan order, or the same data would group differently between
+        // runs.
+        val items = candidates.sortedBy { it.uri }
+        val unionFind = UnionFind(items.size)
+        val chunkCount = (threshold + 1).coerceIn(1, PerceptualHash.BITS)
+        val chunkBits = PerceptualHash.BITS / chunkCount
+        val bucketBits = PerceptualHash.BITS - chunkBits * (chunkCount - 1)
+
+        var comparisons = 0
+        var truncated = false
+
+        outer@ for (chunk in 0 until chunkCount) {
+            val bits = if (chunk == chunkCount - 1) bucketBits else chunkBits
+            val shift = chunk * chunkBits
+            val mask = if (bits >= 64) -1L else (1L shl bits) - 1L
+            val buckets = HashMap<Long, MutableList<Int>>()
+
+            for (index in items.indices) {
+                val key = (items[index].hash ushr shift) and mask
+                buckets.getOrPut(key) { ArrayList(4) }.add(index)
+            }
+
+            for (bucket in buckets.values) {
+                if (bucket.size < 2) continue
+                for (i in 0 until bucket.size - 1) {
+                    val left = bucket[i]
+                    for (j in i + 1 until bucket.size) {
+                        val right = bucket[j]
+                        // Already connected: a further comparison cannot change
+                        // the groups, and skipping keeps repeated bucket hits
+                        // (a pair sharing several chunks) off the counter.
+                        if (unionFind.connected(left, right)) continue
+                        if (comparisons >= MaxComparisons) {
+                            truncated = true
+                            break@outer
+                        }
+                        comparisons++
+                        val distance = PerceptualHash.hamming(
+                            items[left].hash,
+                            items[right].hash,
+                        )
+                        if (distance <= threshold) unionFind.union(left, right)
+                    }
+                }
+            }
+        }
+
+        // Collect components, keeping only real duplicates (2+ members).
+        val membersByRoot = HashMap<Int, MutableList<Int>>()
+        for (index in items.indices) {
+            membersByRoot.getOrPut(unionFind.find(index)) { ArrayList(2) }.add(index)
+        }
+
+        val groups = membersByRoot.values
+            .filter { it.size >= 2 }
+            .map { indices ->
+                val members = indices
+                    .map { items[it] }
+                    .sortedWith(
+                        compareByDescending<SimilarityCandidate> { it.qualityScore }
+                            .thenBy { it.uri },
+                    )
+                val best = members.first()
+                val closest = members.drop(1).minOf { PerceptualHash.hamming(best.hash, it.hash) }
+                CandidateGroup(members = members, matchDistance = closest)
+            }
+            .sortedWith(
+                compareByDescending<CandidateGroup> { it.members.size }
+                    .thenByDescending { it.best.qualityScore }
+                    .thenBy { it.best.uri },
+            )
+
+        return GroupingResult(groups = groups, truncated = truncated)
+    }
+
+    /** Disjoint-set forest with path halving and union by index order. */
+    private class UnionFind(size: Int) {
+        private val parent = IntArray(size) { it }
+
+        fun find(node: Int): Int {
+            var current = node
+            while (parent[current] != current) {
+                parent[current] = parent[parent[current]]
+                current = parent[current]
+            }
+            return current
+        }
+
+        fun union(a: Int, b: Int) {
+            val rootA = find(a)
+            val rootB = find(b)
+            if (rootA == rootB) return
+            // Deterministic: the smaller index wins, so component roots do not
+            // depend on which pair happened to be visited first.
+            if (rootA < rootB) parent[rootB] = rootA else parent[rootA] = rootB
+        }
+
+        fun connected(a: Int, b: Int): Boolean = find(a) == find(b)
+    }
+}

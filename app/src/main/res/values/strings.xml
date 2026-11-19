@@ -361,6 +361,7 @@
     <string name="action_undo">Undo</string>
     <string name="caching_previews">Caching previews</string>
     <string name="indexing_metadata">Indexing metadata</string>
+    <string name="fingerprinting_photos">Comparing photos</string>
     <string name="work_chip_description">%1$s, %2$d of %3$d files done. Tap to see progress.</string>
     <string name="search_indexing_notice">Still indexing metadata — %1$d of %2$d files left. Results update automatically.</string>
     <string name="search_no_results_indexing">No matches yet — %1$d files are still being indexed. Results will appear here automatically.</string>
@@ -471,4 +472,84 @@
     <string name="settings_crash_log_subtitle">Send the last crash report</string>
     <string name="settings_replay_tutorial">Replay tutorial</string>
     <string name="settings_replay_tutorial_subtitle">Show the walkthrough again.</string>
+
+    <!-- Similar photos -->
+    <string name="section_similarity">Similar photos</string>
+    <string name="similarity_title">Similar photos</string>
+    <string name="similarity_algorithm_title">Matching algorithm</string>
+    <string name="similarity_algorithm_subtitle">How two photos are compared. Changing this re-groups the index.</string>
+    <string name="similarity_algorithm_phash">Perceptual (pHash)</string>
+    <string name="similarity_algorithm_phash_detail">Compares the image\'s overall frequency structure. The best default for resized and re-encoded copies.</string>
+    <string name="similarity_algorithm_dhash">Gradient (dHash)</string>
+    <string name="similarity_algorithm_dhash_detail">Compares neighbouring pixels. Ignores brightness and colour shifts, so edited copies still match.</string>
+    <string name="similarity_algorithm_ahash">Average (aHash)</string>
+    <string name="similarity_algorithm_ahash_detail">Compares each photo with its own average tone. Fastest, and the most forgiving of small crops.</string>
+    <string name="similarity_algorithm_whash">Wavelet (wHash)</string>
+    <string name="similarity_algorithm_whash_detail">Keeps edges and drops smooth gradients, so a slightly reframed copy still matches.</string>
+    <string name="similarity_sensitivity_title">Sensitivity</string>
+    <string name="similarity_sensitivity_subtitle">How close two photos must be to count as similar.</string>
+    <string name="similarity_sensitivity_strict">Strict</string>
+    <string name="similarity_sensitivity_strict_detail">Only near-identical copies.</string>
+    <string name="similarity_sensitivity_balanced">Balanced</string>
+    <string name="similarity_sensitivity_balanced_detail">Copies, plus the same shot with minor edits.</string>
+    <string name="similarity_sensitivity_loose">Loose</string>
+    <string name="similarity_sensitivity_loose_detail">The same scene, including small bursts.</string>
+    <string name="similarity_indexing_title">Scan for similar photos</string>
+    <string name="similarity_indexing_subtitle">Computes a small fingerprint per photo, on this device.</string>
+    <string name="similarity_rebuild_title">Rebuild similarity index</string>
+    <string name="similarity_rebuild_subtitle_zero">Re-reads every photo and fingerprints them again.</string>
+    <plurals name="similarity_indexed_photos">
+        <item quantity="one">%1$d photo fingerprinted.</item>
+        <item quantity="other">%1$d photos fingerprinted.</item>
+    </plurals>
+    <string name="similarity_rebuild_confirm_title">Rebuild the similarity index?</string>
+    <string name="similarity_rebuild_confirm_message">Every photo will be read again to compute its fingerprint, and the list of photos you have already sorted out will be forgotten. This can take a few minutes.</string>
+    <string name="similarity_excluded_title">Photos left out</string>
+    <string name="similarity_excluded_none">None yet</string>
+    <plurals name="similarity_excluded_count">
+        <item quantity="one">%1$d photo you have already sorted out.</item>
+        <item quantity="other">%1$d photos you have already sorted out.</item>
+    </plurals>
+    <string name="similarity_excluded_confirm_title">Include them again?</string>
+    <string name="similarity_excluded_confirm_message">Groups you renamed or cleaned up will start appearing in similar photos again.</string>
+    <string name="similarity_tile_label">Similar</string>
+    <string name="similarity_tile_scanning">Scanning…</string>
+    <string name="similarity_tile_none">None found</string>
+    <plurals name="similarity_group_count">
+        <item quantity="one">%1$d group</item>
+        <item quantity="other">%1$d groups</item>
+    </plurals>
+    <plurals name="similarity_photo_count">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <string name="similarity_group_label">Group %1$d</string>
+    <string name="similarity_group_meta">%1$s · %2$d%% match</string>
+    <string name="similarity_best_badge">Best</string>
+    <string name="similarity_summary">%1$s in %2$s</string>
+    <string name="similarity_empty_title">No similar photos</string>
+    <string name="similarity_empty_body">Photos that look like copies of each other show up here once the scan is done.</string>
+    <string name="similarity_empty_indexing">Comparing photos…</string>
+    <string name="similarity_empty_disabled_title">Scanning is off</string>
+    <string name="similarity_empty_disabled_body">Turn on “Scan for similar photos” in Settings to find duplicates.</string>
+    <string name="similarity_truncated">The list was capped for speed; some groups may be missing.</string>
+    <string name="similarity_privacy_note">Fingerprints are computed and stored only on this device.</string>
+    <string name="similarity_action_keep_best">Keep best</string>
+    <string name="similarity_action_rename_group">Rename group</string>
+    <string name="similarity_action_not_similar">Not similar</string>
+    <string name="similarity_keep_best_confirm_title">Delete the duplicates?</string>
+    <string name="similarity_keep_best_confirm_message">%1$s stays. %2$s will be deleted. Files go to the trash, so this can be undone.</string>
+    <string name="similarity_keep_best_keep_one">The best copy</string>
+    <string name="similarity_rename_dialog_title">Rename group</string>
+    <string name="similarity_rename_dialog_message">Every photo in this group gets the same name with a counter, so the copies stay together.</string>
+    <string name="similarity_rename_confirm">Rename</string>
+    <string name="similarity_not_similar_done">Left out of similar photos</string>
+    <plurals name="similarity_renamed">
+        <item quantity="one">Renamed %1$d photo</item>
+        <item quantity="other">Renamed %1$d photos</item>
+    </plurals>
+    <plurals name="similarity_rename_failed">
+        <item quantity="one">Couldn\'t rename %1$d photo</item>
+        <item quantity="other">Couldn\'t rename %1$d photos</item>
+    </plurals>
 </resources>
