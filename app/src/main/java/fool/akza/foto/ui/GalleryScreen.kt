@@ -930,6 +930,29 @@ fun GalleryScreen(
     var pendingRename by remember { mutableStateOf<PendingRename?>(null) }
     var renameAfterConsent by remember { mutableStateOf<PendingRename?>(null) }
     var pendingGroupMove by remember { mutableStateOf<PendingGroupMove?>(null) }
+
+    // ── Similarity action feedback ────────────────────────────────────────
+    // A confirmed action hides its card the instant the dialog closes so the
+    // list responds immediately — the file IO behind it takes a second, and
+    // the index catch-up behind THAT (store bump → stale item list → gallery
+    // reload) is what made the old flow feel like the card "randomly" vanished
+    // later. Keyed by the acted-on photos' URIs: stable across snapshot
+    // rebuilds, so the card cannot flash back while a move is still running.
+    // A total failure (or a canceled system consent) un-hides; closing the
+    // cover clears the set, since a fresh open re-derives from the index.
+    var similarityHiddenUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
+    fun hideSimilarityCards(items: List<MediaItem>) {
+        similarityHiddenUris = similarityHiddenUris + items.map { it.uri }
+    }
+    fun unhideSimilarityCards(items: List<MediaItem>) {
+        similarityHiddenUris = similarityHiddenUris - items.map { it.uri }.toSet()
+    }
+
+    // Non-null while a similarity move runs; drives the slim progress row on
+    // the similarity cover itself. The modal busy overlay is technically on
+    // top of it, but a row beside the summary reads as progress on this
+    // screen's own work rather than a mystery dimming the whole app.
+    var similarityMoveProgress by remember { mutableStateOf<SimilarityMoveProgress?>(null) }
     var groupMoveAfterConsent by remember { mutableStateOf<PendingGroupMove?>(null) }
     // The rule-3 retry: a merge add waits on the same provider consent.
     var pendingGroupAdd by remember { mutableStateOf<PendingGroupAdd?>(null) }
@@ -1146,10 +1169,13 @@ fun GalleryScreen(
                 toastMessage = UiText.Res(R.string.rename_canceled)
             }
             if (groupMoving != null) {
+                // Canceled consent means no move is coming: the card returns.
+                unhideSimilarityCards(groupMoving.items)
                 toastKey += 1
                 toastMessage = UiText.Res(R.string.similarity_group_canceled)
             }
             if (groupAdding != null) {
+                unhideSimilarityCards(groupAdding.items)
                 toastKey += 1
                 toastMessage = UiText.Res(R.string.similarity_group_canceled)
             }
@@ -1237,13 +1263,17 @@ fun GalleryScreen(
             UiText.Qty(R.plurals.similarity_group_moving, items.size),
             items.size,
         )
+        similarityMoveProgress = SimilarityMoveProgress(done = 0, total = items.size)
         val result = try {
             MediaRepository.moveGroupToFolder(
                 context = context,
                 items = items,
                 folderName = folderName,
                 treeGrant = treeGrant,
-                onProgress = { done -> busyDone = done },
+                onProgress = { done ->
+                    busyDone = done
+                    similarityMoveProgress = SimilarityMoveProgress(done, items.size)
+                },
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Cancellation is a lifecycle event (the scope left composition), not
@@ -1262,6 +1292,7 @@ fun GalleryScreen(
             busyDone = items.size
             delay(BusySettleMs)
             stopBusy()
+            similarityMoveProgress = null
         }
 
         val done = result.moved + result.copiedOnly
@@ -1303,6 +1334,12 @@ fun GalleryScreen(
         } else {
             reload()
         }
+
+        // Total failure with no consent retry pending: the card comes straight
+        // back — a card that vanished while nothing happened reads as success.
+        if (result.moved.isEmpty() && result.copiedOnly.isEmpty() && result.consent == null) {
+            unhideSimilarityCards(items)
+        }
     }
 
     // Rule 3: new photos join an existing group folder. Same busy/toast/consent
@@ -1318,13 +1355,17 @@ fun GalleryScreen(
             UiText.Qty(R.plurals.similarity_group_moving, items.size),
             items.size,
         )
+        similarityMoveProgress = SimilarityMoveProgress(done = 0, total = items.size)
         val result = try {
             MediaRepository.moveItemsIntoGroupDir(
                 context = context,
                 items = items,
                 groupDirPath = section.dirPath,
                 treeGrant = treeGrant,
-                onProgress = { done -> busyDone = done },
+                onProgress = { done ->
+                    busyDone = done
+                    similarityMoveProgress = SimilarityMoveProgress(done, items.size)
+                },
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Same lifecycle distinction as the folder move: a canceled scope is
@@ -1337,6 +1378,7 @@ fun GalleryScreen(
             busyDone = items.size
             delay(BusySettleMs)
             stopBusy()
+            similarityMoveProgress = null
         }
 
         val done = result.moved + result.copiedOnly
@@ -1370,6 +1412,12 @@ fun GalleryScreen(
             }
         } else {
             reload()
+        }
+
+        // Total failure with no consent retry pending: un-hide (see the folder
+        // move above for the reasoning).
+        if (result.moved.isEmpty() && result.copiedOnly.isEmpty() && result.consent == null) {
+            unhideSimilarityCards(items)
         }
     }
 
@@ -1583,6 +1631,10 @@ fun GalleryScreen(
     // trash. The survivor is excluded as well, so the group cannot come back
     // through a stale signature once the user undoes the delete.
     val keepBestOfGroup: (SimilarityGroup) -> Unit = { group ->
+        // The card leaves with the confirm: the survivor's exclusion and the
+        // duplicates' trash both take a beat to land, and a lingering card on
+        // a confirmed action reads as "did it work?"
+        hideSimilarityCards(group.items)
         scope.launch {
             // One verdict, two records: the DB exclusion and the tree ledger,
             // so the survivor is not offered again after a reinstall.
@@ -1610,8 +1662,10 @@ fun GalleryScreen(
     }
 
     // Grouping moves files into the folder the user named in the dialog; the
-    // prefilled default came from [defaultGroupFolderName].
+    // prefilled default came from [defaultGroupFolderName]. The card hides with
+    // the confirm and the in-list progress row carries the wait.
     val groupFolderOf: (SimilarityGroup, String) -> Unit = { group, folderName ->
+        hideSimilarityCards(group.items)
         scope.launch { groupIntoFolder(group, folderName) }
     }
 
@@ -1619,11 +1673,13 @@ fun GalleryScreen(
     // prompt-free; otherwise the repository's MediaStore route asks for consent
     // and reports what it could not move.
     val addToGroupOf: (SimilarityGroup, GroupedSection) -> Unit = { group, section ->
+        hideSimilarityCards(group.items)
         val grant = coveringGroupGrant(section.dirPath)
         scope.launch { performGroupAdd(group.items, section, treeGrant = grant) }
     }
 
     val markGroupNotSimilar: (SimilarityGroup) -> Unit = { group ->
+        hideSimilarityCards(group.items)
         scope.launch {
             // Same single verdict write as "Keep best": DB row plus ledger.
             MediaRepository.recordRejections(
@@ -1942,7 +1998,12 @@ fun GalleryScreen(
                 // The index covers the whole library, so the screen resolves its
                 // groups against every item rather than the open folder.
                 items = rootGalleryContent?.allItems.orEmpty(),
-                onBack = { showSimilarity = false },
+                onBack = {
+                    showSimilarity = false
+                    // A fresh open re-derives from the index, so the
+                    // optimistic hides from this session are dropped.
+                    similarityHiddenUris = emptySet()
+                },
                 onOpen = { list, index ->
                     val uri = list.getOrNull(index)?.uri
                     openViewer(list, index, uri?.let { similarityRects[it] } ?: Rect.Zero)
@@ -1959,8 +2020,11 @@ fun GalleryScreen(
                 onNotSimilar = markGroupNotSimilar,
                 onOpenSettings = {
                     showSimilarity = false
+                    similarityHiddenUris = emptySet()
                     showSettings = true
                 },
+                hiddenUris = similarityHiddenUris,
+                moveProgress = similarityMoveProgress,
             )
         }
 

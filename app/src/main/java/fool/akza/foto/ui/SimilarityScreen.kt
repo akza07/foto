@@ -159,6 +159,14 @@ internal fun SimilarityScreen(
     onOpenSettings: () -> Unit,
     onThumbPositioned: (Uri, Rect) -> Unit,
     onThumbDisposed: (Uri) -> Unit,
+    /**
+     * Photos whose card was just acted on (move, add, verdict): the card is
+     * hidden instantly while the IO lands — the index needs a beat to catch up
+     * and a confirmed action must not linger as if nothing happened.
+     */
+    hiddenUris: Set<Uri> = emptySet(),
+    /** Non-null while a group move runs: the slim progress row's data. */
+    moveProgress: SimilarityMoveProgress? = null,
 ) {
     val context = LocalContext.current
     val settings by SettingsRepository.settings.collectAsState()
@@ -252,6 +260,14 @@ internal fun SimilarityScreen(
                 )
             }
 
+            // A running group move reports itself here rather than leaving the
+            // freshly hidden card to look like nothing happened.
+            moveProgress?.let { progress ->
+                item(key = "similarity-move-progress") {
+                    SimilarityMoveRow(progress = progress)
+                }
+            }
+
             when {
                 !indexingEnabled -> item {
                     EmptySimilarity(
@@ -293,7 +309,10 @@ internal fun SimilarityScreen(
                 }
 
                 else -> itemsIndexed(
-                    items = loaded.groups,
+                    // Cards with a confirmed action hide instantly: the IO and
+                    // the index catch-up behind it still take a beat, and the
+                    // user should never watch a card they just dealt with.
+                    items = loaded.groups.filterNot { it.touches(hiddenUris) },
                     // Stable identity: the card's target folders outlive the new
                     // photos (an add rewrites the list), so the first section's
                     // directory is the better key when there is one.
@@ -514,6 +533,84 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: Boo
                 }
             }
         }
+    }
+}
+
+/** A group move in flight; drives the similarity screen's in-list progress row. */
+internal data class SimilarityMoveProgress(val done: Int, val total: Int)
+
+/** True when any of the card's photos was acted on — the card is hidden. */
+private fun SimilarityGroup.touches(hidden: Set<Uri>): Boolean {
+    if (hidden.isEmpty()) return false
+    if (items.any { it.uri in hidden }) return true
+    return groupedSections.any { section -> section.items.any { it.uri in hidden } }
+}
+
+/**
+ * Slim in-list progress for a running group move. The modal busy overlay is
+ * technically above this screen, but a row beside the summary reads as
+ * progress on this screen's own work, and it stays put when the overlay's
+ * animation is easy to miss on a fast move.
+ */
+@Composable
+private fun SimilarityMoveRow(progress: SimilarityMoveProgress) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = SimilarityCardShape,
+        color = ThemeSurface,
+        border = BorderStroke(1.dp, ControlBorder),
+        shadowElevation = 0.dp,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(
+                text = pluralStringResource(
+                    R.plurals.similarity_group_moving,
+                    progress.total,
+                    progress.total,
+                ),
+                color = TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(10.dp))
+            MoveProgressLine(
+                fraction = if (progress.total > 0) {
+                    progress.done.toFloat() / progress.total
+                } else {
+                    0f
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.delete_progress_count, progress.done, progress.total),
+                color = TextMuted,
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+/**
+ * The row's 4dp progress line, in the busy overlay's own visual language
+ * (rounded track, plain fill) rather than the stock Material indicator.
+ */
+@Composable
+private fun MoveProgressLine(fraction: Float) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(shape)
+            .background(Border),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(4.dp)
+                .clip(shape)
+                .background(TextPrimary),
+        )
     }
 }
 
