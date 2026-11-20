@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import fool.akza.foto.AppLog
 import fool.akza.foto.data.MediaItem
+import fool.akza.foto.data.canonicalDirPath
+import fool.akza.foto.data.canonicalPath
 import fool.akza.foto.data.previewStamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -175,9 +177,110 @@ object SimilarityIndexer {
         if (shouldPrune(complete, images.size)) {
             SimilarityStore.prune(context, images.map { it.uri.toString() })
         }
+        // A stamp change is also the signal that a file may have entered or left
+        // a group directory, which is the cheap half of the marker-cache refresh
+        // (plan §6): re-derive the touched groups' member rows now, leave marker
+        // discovery and removals to sync. Only a complete list is filesystem
+        // truth — a launch snapshot would make the absent half of the library look
+        // like it left its group, and the rows of members it cannot see would be
+        // deleted.
+        if (complete) {
+            try {
+                refreshMarkedGroups(context, images, pending)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.w("similarity: refreshing group members failed", e)
+            }
+        }
         _progress.value = Progress()
         _generation.value += 1
         return done.get()
+    }
+
+    /**
+     * Re-derives the member rows of every known group directory this pass touched.
+     *
+     * Conservative by design. Only directories already known to be groups (a
+     * marker-cache row with `has_marker = 1`, which is also how a registered
+     * group is spelled) are refreshed, and only when a changed file resolves to
+     * them — a move always changes the stamp, so a file arriving in a group shows
+     * up here without a full walk. The new member list comes from the current
+     * library, which is filesystem truth as of this pass, not from SAF.
+     *
+     * Deliberately not handled here: markers appearing or disappearing, deleted
+     * files in untouched groups, and renames out of a group. Those need a
+     * directory listing, which is the sync engine's job; guessing from the
+     * candidate list would empty a group whose marker simply has not been cached
+     * yet.
+     */
+    private suspend fun refreshMarkedGroups(
+        context: Context,
+        items: List<MediaItem>,
+        changed: List<MediaItem>,
+    ) {
+        if (changed.isEmpty()) return
+        val marked = SimilarityStore.markedDirs(context)
+        if (marked.isEmpty()) return
+        val registry = SimilarityStore.groups(context).associateBy { it.dirPath }
+
+        // Nearest marker wins, so one changed file can only dirty the directory
+        // that owns it — a nested marker's parent is not touched by changes below
+        // the child. Memoized per directory: a pass over a whole library repeats
+        // the same directory thousands of times.
+        val ownerByDir = HashMap<String, String?>(64)
+        fun ownerOf(dirPath: String): String? {
+            if (ownerByDir.containsKey(dirPath)) return ownerByDir[dirPath]
+            val owner = MarkerResolver.nearestMarkedDir(dirPath, marked)
+            ownerByDir[dirPath] = owner
+            return owner
+        }
+        val dirty = LinkedHashSet<String>()
+        for (item in changed) {
+            val dir = item.canonicalDirPath() ?: continue
+            ownerOf(dir)?.let(dirty::add)
+        }
+        if (dirty.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        // Sorted so a pass writes rows in the same order every time.
+        for (dirPath in dirty.sorted()) {
+            // A marked directory without a registry row (companion app created
+            // the marker, sync has not run yet) still gets rows: the marker is the
+            // truth, and registering it here is the same adoption sync would do.
+            val groupId = registry[dirPath]?.groupId
+                ?: SimilarityStore.upsertGroup(context, dirPath, markerWritten = true)
+                ?: continue
+            // The store's dual-key upsert replaces the whole row, so an existing
+            // member's added_at has to be carried over explicitly — otherwise every
+            // pass would age the whole group to "just now".
+            val existing = SimilarityStore.groupMembers(context, groupId)
+            val addedAt = existing.associate { (it.uri to it.path) to it.addedAt }
+
+            val members = ArrayList<SimilarityStore.MemberEntry>()
+            val kept = HashSet<Pair<String, String>>()
+            for (item in items) {
+                if (item.isVideo) continue
+                val dir = item.canonicalDirPath() ?: continue
+                if (dir != dirPath && !dir.startsWith("$dirPath/")) continue
+                // A nested marker owns its subtree; those rows belong to it.
+                if (ownerOf(dir) != dirPath) continue
+                val path = item.canonicalPath() ?: continue
+                val key = item.uri.toString() to path
+                kept += key
+                members += SimilarityStore.MemberEntry(
+                    uri = key.first,
+                    path = path,
+                    relPath = item.displayName ?: path.substringAfterLast('/'),
+                    addedAt = addedAt[key] ?: now,
+                )
+            }
+            SimilarityStore.upsertGroupMembers(context, groupId, members)
+            // Rows whose (uri, path) is no longer a member are the files that left
+            // (moved, renamed, deleted since the last pass).
+            val stale = existing.map { it.uri to it.path }.filterNot { it in kept }
+            SimilarityStore.deleteGroupMembers(context, stale)
+        }
     }
 
     /**

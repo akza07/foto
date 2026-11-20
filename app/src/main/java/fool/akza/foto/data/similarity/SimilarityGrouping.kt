@@ -43,6 +43,33 @@ internal data class GroupingResult(
     val truncated: Boolean = false,
 )
 
+/** Members of one cluster that already live under the same marked group dir. */
+internal data class ClusterSection(
+    /** Canonical directory path of the owning group (its nearest marker). */
+    val dirPath: String,
+    /** Members in cluster rank order (best first), as handed to the split. */
+    val members: List<SimilarityCandidate>,
+)
+
+/**
+ * One cluster split into photos that are still loose and photos that already
+ * belong to a marked group directory.
+ *
+ * A cluster with sections is a merge proposal: [newMembers] would join those
+ * groups. A cluster whose members are all grouped has no new members and is not
+ * shown at all — grouped photos are never cleanup candidates.
+ */
+internal data class ClusterSplit(
+    /** Photos in directories with no marked ancestor, in cluster rank order. */
+    val newMembers: List<SimilarityCandidate>,
+    /** Existing groups the cluster touches, ordered by [ClusterSection.dirPath]. */
+    val sections: List<ClusterSection>,
+) {
+    val totalMembers: Int get() = newMembers.size + sections.sumOf { it.members.size }
+
+    val isEmpty: Boolean get() = newMembers.isEmpty() && sections.isEmpty()
+}
+
 /**
  * Turns per-photo hashes into duplicate groups.
  *
@@ -148,6 +175,40 @@ internal object SimilarityGrouping {
             )
 
         return GroupingResult(groups = groups, truncated = truncated)
+    }
+
+    /**
+     * Splits one cluster's members into new candidates and per-group sections.
+     *
+     * [dirOf] maps a member to the directory of its owning group (the nearest
+     * marked ancestor, resolved by [MarkerResolver]) or null when the member is
+     * in an unmarked directory — the caller derives it, which keeps this rule
+     * pure and testable without a filesystem or a ContentResolver.
+     *
+     * Order is part of the contract: [ClusterSplit.newMembers] and every
+     * section's members keep the cluster's rank order (best first), and sections
+     * are ordered by directory path. A directory scan order can therefore never
+     * change what a card shows. Grouping itself ([group]) is untouched — this is
+     * a post-pass over its components.
+     */
+    fun splitCluster(
+        members: List<SimilarityCandidate>,
+        dirOf: (SimilarityCandidate) -> String?,
+    ): ClusterSplit {
+        val newMembers = ArrayList<SimilarityCandidate>(members.size)
+        val byDir = LinkedHashMap<String, MutableList<SimilarityCandidate>>()
+        for (member in members) {
+            val dir = dirOf(member)
+            if (dir.isNullOrEmpty()) {
+                newMembers += member
+            } else {
+                byDir.getOrPut(dir) { ArrayList(2) } += member
+            }
+        }
+        val sections = byDir.entries
+            .sortedBy { it.key }
+            .map { (dirPath, sectionMembers) -> ClusterSection(dirPath, sectionMembers.toList()) }
+        return ClusterSplit(newMembers = newMembers, sections = sections)
     }
 
     /** Disjoint-set forest with path halving and union by index order. */

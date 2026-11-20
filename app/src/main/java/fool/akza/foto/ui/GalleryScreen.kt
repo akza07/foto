@@ -1245,15 +1245,10 @@ fun GalleryScreen(
 
         val done = result.moved + result.copiedOnly
         if (done.isNotEmpty()) {
-            // A grouped group is done with: the pipeline's prefix filter keeps
-            // the folder's photos out of similar photos, and the exclusion keeps
-            // the old identity from resurfacing as a similar candidate if the
-            // prefix setting is ever changed back.
-            SimilarityStore.exclude(
-                context,
-                done,
-                SimilarityStore.ExclusionReason.GROUPED,
-            )
+            // A grouped group is done with: the move itself wrote the group's
+            // `.foto_grouping.jsonc` marker, so membership is the directory's
+            // contents and the store rows are only a cache of that file. Future
+            // similar photos can therefore join the folder instead of resurfacing.
             toastKey += 1
             toastMessage = if (result.copiedOnly.isEmpty()) {
                 UiText.Res(R.string.similarity_group_moved, listOf(done.size, folderName))
@@ -1500,7 +1495,9 @@ fun GalleryScreen(
     // through a stale signature once the user undoes the delete.
     val keepBestOfGroup: (SimilarityGroup) -> Unit = { group ->
         scope.launch {
-            SimilarityStore.exclude(
+            // One verdict, two records: the DB exclusion and the tree ledger,
+            // so the survivor is not offered again after a reinstall.
+            MediaRepository.recordRejections(
                 context,
                 listOf(group.best),
                 SimilarityStore.ExclusionReason.KEPT,
@@ -1515,7 +1512,8 @@ fun GalleryScreen(
 
     val markGroupNotSimilar: (SimilarityGroup) -> Unit = { group ->
         scope.launch {
-            SimilarityStore.exclude(
+            // Same single verdict write as "Keep best": DB row plus ledger.
+            MediaRepository.recordRejections(
                 context,
                 group.items,
                 SimilarityStore.ExclusionReason.NOT_SIMILAR,

@@ -10,9 +10,22 @@ import android.provider.MediaStore
 import android.content.IntentSender
 import fool.akza.foto.AppLog
 import fool.akza.foto.R
+import fool.akza.foto.data.similarity.GroupFileEntry
+import fool.akza.foto.data.similarity.GroupFileIO
 import fool.akza.foto.data.similarity.GroupFolders
+import fool.akza.foto.data.similarity.GroupJsonc
+import fool.akza.foto.data.similarity.GroupSnapshot
+import fool.akza.foto.data.similarity.GroupTimestamps
+import fool.akza.foto.data.similarity.PerceptualHash
+import fool.akza.foto.data.similarity.RejectionEntry
+import fool.akza.foto.data.similarity.RejectionLedger
+import fool.akza.foto.data.similarity.SimilarityAlgorithm
+import fool.akza.foto.data.similarity.SimilarityStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 data class GalleryContent(
     val folders: List<MediaFolder>,
@@ -110,6 +123,10 @@ object MediaRepository {
     // Note: there is intentionally no item-count cap here — truncating the
     // scan would silently drop photos/videos from the albums view.
     private const val MaxSafDepth = 12
+
+    // "xxx" (not "XXX") always prints a numeric offset, matching the shape
+    // GroupTimestamps writes, so registry-derived and fresh timestamps agree.
+    private val IsoTimestamp = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx")
 
     private val MediaProjection = arrayOf(
         MediaStore.Files.FileColumns._ID,
@@ -793,8 +810,9 @@ object MediaRepository {
     /**
      * Moves a whole duplicate group into a sibling directory named [folderName]
      * under the best (first) item's parent. Grouped media stays in the gallery:
-     * the similarity pipeline skips every "<prefix>-N" directory, so this files
-     * the group away as a similar candidate — nothing is deleted, nothing is
+     * the directory gets a `.foto_grouping.jsonc` marker, so its photos are
+     * filtered as grouped while membership is just the directory's contents
+     * (new similar photos can join it later). Nothing is deleted, nothing is
      * hidden.
      *
      * MediaStore rows relocate with a RELATIVE_PATH update (the platform moves
@@ -955,6 +973,26 @@ object MediaRepository {
             }
         }
 
+        // Landed items make this directory a group: the marker file records the
+        // membership and provenance, and the registry rows are only a cache of
+        // it. Consent-refused items are not landed yet, so their retry registers
+        // them instead.
+        val landed = moved + copiedOnly
+        if (landed.isNotEmpty()) {
+            runCatching {
+                registerNewGroup(
+                    context = context,
+                    landed = landed,
+                    best = best,
+                    mediaStoreTarget = mediaStoreTarget?.trim('/'),
+                    safTree = best.safTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() },
+                    safDir = safDir,
+                    grantTree = treeGrant,
+                    grantDir = grantDir,
+                )
+            }.onFailure { e -> AppLog.w("similarity: registering the group failed", e) }
+        }
+
         // API 30+ prefers one createWriteRequest for the whole set: the
         // per-item RecoverableSecurityException sender is legacy, and some
         // providers hand one back that resolves to an instant cancel instead
@@ -1035,6 +1073,585 @@ object MediaRepository {
         }
         max + 1
     }
+
+    /**
+     * Moves [items] into the existing group directory [groupDirPath] — the
+     * rule-3 grow path, where new photos join a group instead of creating a
+     * second folder.
+     *
+     * No directory is created: the target document is resolved under the item's
+     * own SAF tree or [treeGrant], falling back to MediaStore's RELATIVE_PATH
+     * when neither covers the item. After a successful move the member rows and
+     * the snapshot are rewritten wholesale from store state, so the file keeps
+     * mirroring what the directory actually contains.
+     */
+    suspend fun moveItemsIntoGroupDir(
+        context: Context,
+        items: List<MediaItem>,
+        groupDirPath: String,
+        treeGrant: Uri? = null,
+        onProgress: (Int) -> Unit = {},
+    ): GroupMoveResult = withContext(Dispatchers.IO) {
+        val dirPath = groupDirPath.trim('/')
+        if (items.isEmpty() || dirPath.isEmpty()) {
+            return@withContext GroupMoveResult(failed = items)
+        }
+        val moved = ArrayList<MediaItem>()
+        val copiedOnly = ArrayList<MediaItem>()
+        val failed = ArrayList<MediaItem>()
+        val consentItems = ArrayList<MediaItem>()
+        var api29Consent: IntentSender? = null
+
+        val grantRelPath = treeGrant?.let { treeUriToRelativePath(context, it.toString()) }
+
+        /** True when [treeGrant] covers [item]'s parent directory. */
+        fun coveredByGrant(item: MediaItem): Boolean {
+            if (treeGrant == null || grantRelPath == null) return false
+            if (item.safTreeUri != null) return false
+            val dir = item.canonicalDirPath()?.trim('/') ?: return false
+            return grantRelPath.isBlank() || dir.startsWith(grantRelPath.trim('/'), ignoreCase = true)
+        }
+
+        // Resolving by listing proves the group directory still exists: a stale
+        // registry row must fail the item, never scatter it into another folder.
+        val resolvedDirs = HashMap<String, Uri?>()
+        suspend fun dirUnder(tree: Uri): Uri? {
+            val key = tree.toString()
+            if (resolvedDirs.containsKey(key)) return resolvedDirs[key]
+            val uri = runCatching {
+                val treeDocId = DocumentsContract.getTreeDocumentId(tree)
+                val volume = treeDocId.substringBefore(":", "")
+                val docId = if (volume.isEmpty()) dirPath else "$volume:$dirPath"
+                if (GroupFileIO.children(context, tree, docId) == null) {
+                    null
+                } else {
+                    DocumentsContract.buildDocumentUriUsingTree(tree, docId)
+                }
+            }.getOrNull()
+            resolvedDirs[key] = uri
+            return uri
+        }
+
+        var processed = 0
+        for (item in items) {
+            try {
+                if (item.safTreeUri != null) {
+                    val tree = runCatching { Uri.parse(item.safTreeUri) }.getOrNull()
+                    val dir = tree?.let { dirUnder(it) }
+                    if (dir == null) {
+                        failed += item
+                    } else {
+                        try {
+                            if (createAndCopy(context, item, dir)) {
+                                if (deleteSource(context, item)) moved += item else copiedOnly += item
+                            } else {
+                                failed += item
+                            }
+                        } catch (e: Exception) {
+                            AppLog.w("similarity: group-add failed for ${item.uri}", e)
+                            failed += item
+                        }
+                    }
+                } else if (coveredByGrant(item) && treeGrant != null) {
+                    val dir = dirUnder(treeGrant)
+                    if (dir == null) {
+                        failed += item
+                    } else {
+                        try {
+                            if (createAndCopy(context, item, dir)) {
+                                if (deleteSource(context, item)) moved += item else copiedOnly += item
+                            } else {
+                                failed += item
+                            }
+                        } catch (e: Exception) {
+                            AppLog.w("similarity: group-add failed for ${item.uri}", e)
+                            failed += item
+                        }
+                    }
+                } else {
+                    try {
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, "$dirPath/")
+                        }
+                        val uri = if (item.id != 0L) mediaCollectionUri(item.isVideo, item.id) else item.uri
+                        if (context.contentResolver.update(uri, values, null, null) > 0) {
+                            moved += item
+                        } else {
+                            failed += item
+                        }
+                    } catch (e: android.app.RecoverableSecurityException) {
+                        consentItems += item
+                        if (api29Consent == null) api29Consent = e.userAction.actionIntent.intentSender
+                    } catch (e: SecurityException) {
+                        consentItems += item
+                    } catch (e: Exception) {
+                        AppLog.w("similarity: group-add failed for ${item.uri}", e)
+                        failed += item
+                    }
+                }
+            } finally {
+                onProgress(++processed)
+            }
+        }
+
+        // Same consent aggregation as [moveGroupToFolder]: one batch request on
+        // API 30+, the first per-item sender on API 29.
+        var consent: IntentSender? = null
+        if (consentItems.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val pendingUris = consentItems
+                .filter { !DocumentsContract.isDocumentUri(context, it.uri) }
+                .map { if (it.id != 0L) mediaCollectionUri(it.isVideo, it.id) else it.uri }
+                .distinct()
+            if (pendingUris.isNotEmpty()) {
+                consent = runCatching {
+                    MediaStore.createWriteRequest(context.contentResolver, pendingUris).intentSender
+                }.getOrNull()
+            }
+        }
+        if (consent == null) consent = api29Consent
+        failed += consentItems
+
+        val landed = moved + copiedOnly
+        if (landed.isNotEmpty()) {
+            runCatching {
+                val settings = SettingsRepository.settings.value
+                val algorithm = settings.similarityAlgorithm
+                val signatures = SimilarityStore.signatures(context)
+                val now = System.currentTimeMillis()
+
+                val markerTree = landed.firstNotNullOfOrNull { it.safTreeUri }?.let { raw ->
+                    runCatching { Uri.parse(raw) }.getOrNull()
+                } ?: treeGrant
+                val markerDir = markerTree?.let { dirUnder(it) }
+                val markerDocId = markerDir?.let {
+                    runCatching { DocumentsContract.getDocumentId(it) }.getOrNull()
+                }
+
+                // The marker names the copy the group already treats as best;
+                // adopting it keeps growing the group from demoting a curated
+                // best. Adoption safety: a directory the DB does not know yet
+                // is still a group on disk.
+                val previous = if (markerTree != null && markerDocId != null) {
+                    GroupFileIO.childDocId(
+                        context,
+                        markerTree,
+                        markerDocId,
+                        GroupFileIO.MarkerFileName,
+                    )?.let { GroupFileIO.readText(context, markerTree, it) }
+                        ?.let { GroupJsonc.parseGroupSnapshot(it) }
+                } else {
+                    null
+                }
+
+                val existing = SimilarityStore.group(context, dirPath)
+                val groupId = existing?.groupId ?: SimilarityStore.upsertGroup(
+                    context,
+                    dirPath,
+                    markerWritten = markerDir != null,
+                    formatVersion = GroupJsonc.FormatVersion,
+                ) ?: return@runCatching
+
+                val known = SimilarityStore.groupMembers(context, groupId)
+                val previousBest = previous?.best
+                    ?.takeIf { name -> known.any { it.relPath == name } }
+                val bestName = previousBest
+                    ?: bestMemberName(known, signatures)
+                    ?: landed.first().let { it.displayName ?: it.uri.lastPathSegment.orEmpty() }
+                val bestUri = known.firstOrNull { it.relPath == bestName }?.uri
+                    ?: landed.firstOrNull {
+                        (it.displayName ?: it.uri.lastPathSegment) == bestName
+                    }?.uri?.toString()
+                val bestHash = bestUri?.let { signatures[it]?.hashFor(algorithm) }
+                    ?: signatures[landed.first().uri.toString()]?.hashFor(algorithm)
+
+                val addedAt = System.currentTimeMillis()
+                val newMembers = landed.map { item ->
+                    memberEntry(
+                        item = item,
+                        relPath = item.displayName ?: item.uri.lastPathSegment.orEmpty(),
+                        score = similarityScore(
+                            signatures,
+                            item.uri.toString(),
+                            bestHash,
+                            algorithm,
+                        ),
+                        addedAt = addedAt,
+                    )
+                }
+                SimilarityStore.upsertGroupMembers(context, groupId, newMembers)
+
+                val members = SimilarityStore.groupMembers(context, groupId)
+                val finalBest = bestName
+                    .takeIf { name -> members.any { it.relPath == name } }
+                    ?: bestMemberName(members, signatures)
+                val snapshot = groupSnapshot(
+                    settings = settings,
+                    created = epochIso(existing?.createdAt ?: now),
+                    updated = GroupTimestamps.now(),
+                    best = finalBest,
+                    files = members.map {
+                        GroupFileEntry(it.relPath, it.score, epochIso(it.addedAt))
+                    },
+                )
+                val content = GroupJsonc.renderGroupSnapshot(snapshot)
+
+                var written = false
+                if (markerTree != null && markerDocId != null) {
+                    // Rendering is deterministic, so identical bytes mean the
+                    // file already mirrors the store and a rewrite would only
+                    // churn the folder.
+                    val currentDoc = GroupFileIO.childDocId(
+                        context,
+                        markerTree,
+                        markerDocId,
+                        GroupFileIO.MarkerFileName,
+                    )
+                    val current = currentDoc?.let {
+                        GroupFileIO.readText(context, markerTree, it)
+                    }
+                    written = if (current == content) {
+                        true
+                    } else {
+                        GroupFileIO.writeText(
+                            context,
+                            markerTree,
+                            markerDocId,
+                            GroupFileIO.MarkerFileName,
+                            content,
+                        )
+                    }
+                }
+                if (written) SimilarityStore.upsertMarkerCache(context, mapOf(dirPath to true))
+            }.onFailure { e -> AppLog.w("similarity: growing group '$dirPath' failed", e) }
+        }
+
+        GroupMoveResult(
+            moved = moved,
+            copiedOnly = copiedOnly,
+            failed = failed,
+            consent = consent,
+        )
+    }
+
+    // ---------------------------------------------------------------------------
+    // Group files
+    // ---------------------------------------------------------------------------
+
+    /**
+     * Registers a freshly created group folder: one marker file (when SAF can
+     * reach the folder), the registry row and one member per landed item.
+     *
+     * The folder is the source of truth, so a move that had no SAF route at all
+     * still gets registry rows — it is simply not portable ("index-only") until
+     * a grant exists.
+     */
+    private suspend fun registerNewGroup(
+        context: Context,
+        landed: List<MediaItem>,
+        best: MediaItem,
+        mediaStoreTarget: String?,
+        safTree: Uri?,
+        safDir: Uri?,
+        grantTree: Uri?,
+        grantDir: Uri?,
+    ) {
+        val safDocId = safDir?.let {
+            runCatching { DocumentsContract.getDocumentId(it) }.getOrNull()
+        }
+        val grantDocId = grantDir?.let {
+            runCatching { DocumentsContract.getDocumentId(it) }.getOrNull()
+        }
+
+        // One directory owns the group, mirroring the move: SAF members land in
+        // the folder created under their own tree, grant-covered members in the
+        // folder created under the grant. A mixed group registers under the SAF
+        // copy (the same-name folders keep the pair together).
+        val route: Pair<Uri, String>? = when {
+            safTree != null && safDocId != null && landed.any { it.safTreeUri != null } ->
+                safTree to safDocId
+            grantTree != null && grantDocId != null ->
+                grantTree to grantDocId
+            else -> null
+        }
+        val dirPath = route?.let { GroupFileIO.relativeDirPath(it.second) }
+            ?: mediaStoreTarget?.takeIf { it.isNotBlank() }
+            ?: return
+
+        val settings = SettingsRepository.settings.value
+        val algorithm = settings.similarityAlgorithm
+        val signatures = SimilarityStore.signatures(context)
+        val bestHash = signatures[best.uri.toString()]?.hashFor(algorithm)
+        val addedAt = System.currentTimeMillis()
+        val members = landed.map { item ->
+            memberEntry(
+                item = item,
+                // Files land directly in the group folder, so the display name
+                // is already the path relative to it.
+                relPath = item.displayName ?: item.uri.lastPathSegment.orEmpty(),
+                score = similarityScore(signatures, item.uri.toString(), bestHash, algorithm),
+                addedAt = addedAt,
+            )
+        }
+
+        var markerWritten = false
+        if (route != null) {
+            val now = GroupTimestamps.now()
+            val snapshot = groupSnapshot(
+                settings = settings,
+                created = now,
+                updated = now,
+                best = best.displayName,
+                files = members.map { GroupFileEntry(it.relPath, it.score, now) },
+            )
+            markerWritten = GroupFileIO.writeText(
+                context,
+                route.first,
+                route.second,
+                GroupFileIO.MarkerFileName,
+                GroupJsonc.renderGroupSnapshot(snapshot),
+            )
+        }
+
+        val existing = SimilarityStore.group(context, dirPath)
+        val groupId = when {
+            // A consent retry lands in a folder an earlier round already
+            // registered (MediaStore-only, so no marker this round): keep the
+            // existing row's marker state instead of downgrading it.
+            existing != null && !markerWritten -> existing.groupId
+            else -> SimilarityStore.upsertGroup(
+                context,
+                dirPath,
+                markerWritten = markerWritten,
+                formatVersion = GroupJsonc.FormatVersion,
+            ) ?: return
+        }
+        SimilarityStore.upsertGroupMembers(context, groupId, members)
+        if (markerWritten) {
+            SimilarityStore.upsertMarkerCache(context, mapOf(dirPath to true))
+        }
+    }
+
+    /** One registry member row; a photo without a stored hash has no score. */
+    private fun memberEntry(
+        item: MediaItem,
+        relPath: String,
+        score: Int?,
+        addedAt: Long,
+    ): SimilarityStore.MemberEntry = SimilarityStore.MemberEntry(
+        uri = item.uri.toString(),
+        path = item.canonicalPath().orEmpty(),
+        relPath = relPath,
+        score = score,
+        addedAt = addedAt,
+    )
+
+    /**
+     * Share of matching bits between [uri]'s active-algorithm hash and the group's
+     * best copy, 0..100. Null when either side was never indexed: an unscored
+     * member is honest, a fabricated 0 would not be.
+     */
+    private fun similarityScore(
+        signatures: Map<String, SimilarityStore.Signature>,
+        uri: String,
+        bestHash: Long?,
+        algorithm: SimilarityAlgorithm,
+    ): Int? {
+        val hash = signatures[uri]?.hashFor(algorithm) ?: return null
+        val reference = bestHash ?: return null
+        val matching = PerceptualHash.BITS - PerceptualHash.hamming(hash, reference)
+        return (matching * 100) / PerceptualHash.BITS
+    }
+
+    /** Snapshot envelope shared by the initial write and every re-render. */
+    private fun groupSnapshot(
+        settings: AppSettings,
+        created: String,
+        updated: String,
+        best: String?,
+        files: List<GroupFileEntry>,
+    ): GroupSnapshot = GroupSnapshot(
+        format = GroupJsonc.FormatVersion,
+        created = created,
+        updated = updated,
+        algorithm = settings.similarityAlgorithm.name.lowercase(),
+        threshold = settings.similaritySensitivity.maxDistance,
+        best = best,
+        files = files,
+    )
+
+    /** Member with the best stored quality — the recompute path of "best". */
+    private fun bestMemberName(
+        members: List<SimilarityStore.GroupMemberRow>,
+        signatures: Map<String, SimilarityStore.Signature>,
+    ): String? = members.sortedWith(
+        compareByDescending<SimilarityStore.GroupMemberRow> { row ->
+            signatures[row.uri]?.let {
+                PerceptualHash.qualityScore(it.width, it.height, it.bytes, it.sharpness)
+            } ?: 0.0
+        }.thenBy { it.relPath },
+    ).firstOrNull()?.relPath
+
+    /** Registry timestamps are epoch millis; the files carry ISO-8601. */
+    private fun epochIso(millis: Long): String =
+        Instant.ofEpochMilli(millis)
+            .atZone(ZoneId.systemDefault())
+            .withNano(0)
+            .format(IsoTimestamp)
+
+    /**
+     * Records a user verdict: the DB exclusion row (the primary record the
+     * candidate pass reads) plus the tree ledger entries that survive a
+     * reinstall. Only `not_similar` and `kept` belong in the ledger — a grouped
+     * photo needs no entry because its marker already survives.
+     */
+    suspend fun recordRejections(
+        context: Context,
+        items: List<MediaItem>,
+        reason: SimilarityStore.ExclusionReason,
+    ) = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext
+        SimilarityStore.exclude(context, items, reason)
+        if (reason != SimilarityStore.ExclusionReason.NOT_SIMILAR &&
+            reason != SimilarityStore.ExclusionReason.KEPT
+        ) {
+            return@withContext
+        }
+
+        val signatures = SimilarityStore.signatures(context)
+        val rejectedAt = GroupTimestamps.now()
+        val trees = runCatching { ledgerTrees() }.getOrDefault(emptyList())
+        for (tree in trees) {
+            val rel = treeUriToRelativePath(context, tree.toString())?.trim('/').orEmpty()
+            val covered = items.filter { item ->
+                val dir = item.canonicalDirPath()?.trim('/') ?: return@filter false
+                rel.isBlank() || dir.equals(rel, ignoreCase = true) ||
+                    dir.startsWith("$rel/", ignoreCase = true)
+            }
+            if (covered.isEmpty()) continue
+
+            // The DB row above already landed; a ledger failure degrades
+            // persistence, never the verdict itself.
+            runCatching {
+                val root = GroupFileIO.treeRootDocId(tree) ?: return@runCatching
+                val existingDoc = GroupFileIO.childDocId(
+                    context,
+                    tree,
+                    root,
+                    GroupFileIO.LedgerFileName,
+                )
+                val existing = existingDoc
+                    ?.let { GroupFileIO.readText(context, tree, it) }
+                    ?.let { GroupJsonc.parseRejectionLedger(it) }
+                    ?.rejections.orEmpty()
+
+                val additions = covered.mapNotNull { item ->
+                    val path = rejectionRelativePath(item, rel) ?: return@mapNotNull null
+                    val signature = signatures[item.uri.toString()]
+                    RejectionEntry(
+                        path = path,
+                        phash = signature?.let { SimilarityStore.phashHex(it.hashPhash) },
+                        bytes = item.sizeBytes,
+                        reason = reason.stored,
+                        rejected = rejectedAt,
+                    )
+                }
+                if (additions.isEmpty()) return@runCatching
+
+                // Repeated verdicts on the same file replace their old row
+                // instead of piling up.
+                val merged = existing.filterNot { old ->
+                    additions.any { it.sameRejectionIdentity(old) }
+                } + additions
+                GroupFileIO.writeText(
+                    context,
+                    tree,
+                    root,
+                    GroupFileIO.LedgerFileName,
+                    GroupJsonc.renderRejectionLedger(
+                        RejectionLedger(GroupJsonc.FormatVersion, merged),
+                    ),
+                )
+            }.onFailure { e ->
+                AppLog.w("similarity: writing the rejection ledger under $tree failed", e)
+            }
+        }
+    }
+
+    /**
+     * Removes every ledger entry on every granted tree. The clear action wiped
+     * the DB, so the ledger must go too or each cleared verdict would come back
+     * at the next restore. Never throws.
+     */
+    suspend fun clearRejectionLedgers(context: Context) = withContext(Dispatchers.IO) {
+        val trees = runCatching { ledgerTrees() }.getOrDefault(emptyList())
+        for (tree in trees) {
+            runCatching {
+                val root = GroupFileIO.treeRootDocId(tree) ?: return@runCatching
+                val docId = GroupFileIO.childDocId(
+                    context,
+                    tree,
+                    root,
+                    GroupFileIO.LedgerFileName,
+                ) ?: return@runCatching
+                val ledger = GroupFileIO.readText(context, tree, docId)
+                    ?.let { GroupJsonc.parseRejectionLedger(it) }
+                if (ledger == null) {
+                    // Unreadable/unparseable: leave the file alone rather than
+                    // destroy a record this version cannot interpret.
+                    AppLog.w(
+                        "similarity: couldn't parse ${GroupFileIO.LedgerFileName} under $tree",
+                    )
+                    return@runCatching
+                }
+                if (GroupFileIO.delete(context, tree, docId)) {
+                    AppLog.d(
+                        "similarity: cleared ${ledger.rejections.size} ledger row(s) under $tree",
+                    )
+                } else {
+                    // Deleting failed: an empty ledger still prevents the
+                    // cleared verdicts from resurrecting.
+                    GroupFileIO.writeText(
+                        context,
+                        tree,
+                        root,
+                        GroupFileIO.LedgerFileName,
+                        GroupJsonc.renderRejectionLedger(
+                            RejectionLedger(GroupJsonc.FormatVersion, emptyList()),
+                        ),
+                    )
+                }
+            }.onFailure { e ->
+                AppLog.w("similarity: clearing the rejection ledger under $tree failed", e)
+            }
+        }
+    }
+
+    /**
+     * Granted trees that can carry a ledger — the persisted group grants plus
+     * the user's browsing grants, de-duplicated by URI.
+     */
+    private fun ledgerTrees(): List<Uri> {
+        val seen = HashSet<String>()
+        return (SettingsRepository.groupTreeUris() +
+            SettingsRepository.settings.value.selectedTreeUris)
+            .mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+            .filter { seen.add(it.toString()) }
+    }
+
+    /** Ledger paths are relative to the tree root; the canonical path is not. */
+    private fun rejectionRelativePath(item: MediaItem, treeRel: String): String? {
+        val path = item.canonicalPath() ?: return null
+        if (treeRel.isBlank()) return path.trimStart('/')
+        return if (path.startsWith(treeRel, ignoreCase = true)) {
+            path.substring(treeRel.length).trimStart('/')
+        } else {
+            path.trimStart('/')
+        }
+    }
+
+    /** Stable identity of a ledger row for de-duplication. */
+    private fun RejectionEntry.sameRejectionIdentity(other: RejectionEntry): Boolean =
+        path == other.path && phash == other.phash && bytes == other.bytes
 
     /** Escapes SQL LIKE wildcards so a path's own `%`/`_` characters can't broaden the match. */
     private fun escapeLikePath(value: String): String =

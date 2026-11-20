@@ -202,6 +202,103 @@ class SimilarityGroupingTest {
         assertEquals(12, result.groups.single().members.size)
     }
 
+    // -----------------------------------------------------------------------
+    // Cluster split (rules 2 and 3)
+
+    @Test
+    fun `an ungrouped cluster splits into new members only`() {
+        val members = listOf(candidate("a", 0L), candidate("b", 0L))
+        val split = split(members, dirs = emptyMap())
+
+        assertEquals(listOf("a", "b"), split.newMembers.map { it.uri })
+        assertTrue(split.sections.isEmpty())
+    }
+
+    @Test
+    fun `a mixed cluster keeps new members and buckets the grouped ones`() {
+        val members = listOf(candidate("new", 0L), candidate("old", 0L))
+        val split = split(
+            members,
+            dirs = mapOf("old" to "DCIM/Group-3"),
+        )
+
+        assertEquals(listOf("new"), split.newMembers.map { it.uri })
+        assertEquals(1, split.sections.size)
+        assertEquals("DCIM/Group-3", split.sections.single().dirPath)
+        assertEquals(listOf("old"), split.sections.single().members.map { it.uri })
+    }
+
+    @Test
+    fun `a fully grouped cluster has no new members`() {
+        val members = listOf(candidate("a", 0L), candidate("b", 0L))
+        val split = split(members, dirs = mapOf("a" to "DCIM/Group-1", "b" to "DCIM/Group-1"))
+
+        // No new photos means nothing to merge and nothing to clean up: the
+        // snapshot builder drops such a cluster outright (rule 2).
+        assertTrue(split.newMembers.isEmpty())
+        assertEquals(1, split.sections.size)
+        assertEquals(2, split.sections.single().members.size)
+    }
+
+    @Test
+    fun `a cluster touching two groups yields one section per group`() {
+        val members = listOf(
+            candidate("new", 0L),
+            candidate("b1", 0L),
+            candidate("a1", 0L),
+            candidate("a2", 0L),
+        )
+        val split = split(
+            members,
+            dirs = mapOf("b1" to "DCIM/Trips", "a1" to "DCIM/Group-1", "a2" to "DCIM/Group-1"),
+        )
+
+        assertEquals(listOf("new"), split.newMembers.map { it.uri })
+        // Sections are ordered by directory path, never by scan order.
+        assertEquals(listOf("DCIM/Group-1", "DCIM/Trips"), split.sections.map { it.dirPath })
+        assertEquals(
+            listOf("a1", "a2"),
+            split.sections.first().members.map { it.uri },
+        )
+        assertEquals(listOf("b1"), split.sections.last().members.map { it.uri })
+        assertEquals(4, split.totalMembers)
+    }
+
+    @Test
+    fun `the split follows cluster rank order and is deterministic`() {
+        // Members arrive best-first; a section must preserve that order rather
+        // than re-sorting, and the same input must always split the same way.
+        val members = listOf(
+            candidate("best", 0L),
+            candidate("second", 0L),
+            candidate("third", 0L),
+        )
+        val dirs = mapOf("third" to "DCIM/Zeta", "second" to "DCIM/Alpha")
+
+        val first = split(members, dirs)
+        val second = split(members, dirs)
+
+        assertEquals(listOf("best"), first.newMembers.map { it.uri })
+        assertEquals(first, second)
+        assertEquals(listOf("DCIM/Alpha", "DCIM/Zeta"), first.sections.map { it.dirPath })
+        assertEquals(listOf("second"), first.sections.first().members.map { it.uri })
+    }
+
+    @Test
+    fun `an empty cluster splits into nothing`() {
+        val split = split(emptyList(), dirs = emptyMap())
+
+        assertTrue(split.isEmpty)
+        assertTrue(split.newMembers.isEmpty())
+        assertTrue(split.sections.isEmpty())
+        assertEquals(0, split.totalMembers)
+    }
+
+    private fun split(
+        members: List<SimilarityCandidate>,
+        dirs: Map<String, String>,
+    ) = SimilarityGrouping.splitCluster(members) { dirs[it.uri] }
+
     private fun bitsSetAt(vararg positions: Int): Long {
         var value = 0L
         for (position in positions) value = value or (1L shl position)
