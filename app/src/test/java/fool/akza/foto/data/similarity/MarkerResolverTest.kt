@@ -230,4 +230,35 @@ class MarkerResolverTest {
         assertNull(MarkerResolver.relativeTo("$group1/IMG_1.jpg", group1.lowercase()))
         assertNull(MarkerResolver.nearestMarkedDir("$group1/IMG_1.jpg", setOf(group1.lowercase())))
     }
+
+    @Test
+    fun `directory semantics include the directory itself`() {
+        // The resolver's directory entry point must consider the passed path
+        // first — callers hold a photo's directory, not its file path.
+        assertEquals(group1, MarkerResolver.nearestMarkedDirOf(group1, setOf(group1)))
+    }
+
+    @Test
+    fun `directory semantics walk upward past an unmarked dir`() {
+        assertEquals(
+            group1,
+            MarkerResolver.nearestMarkedDirOf("$group1/sub", setOf(group1)),
+        )
+    }
+
+    @Test
+    fun `file semantics never resolve to the file itself`() {
+        // A path passed to the file entry point keeps its original meaning:
+        // the last component is a file name, never a marked directory.
+        assertNull(MarkerResolver.nearestMarkedDir(group1, setOf(group1)))
+    }
+
+    @Test
+    fun `directory semantics respect nearest-wins`() {
+        val nested = "$group1/nested"
+        assertEquals(
+            nested,
+            MarkerResolver.nearestMarkedDirOf("$nested/deep/x.jpg", setOf(group1, nested)),
+        )
+    }
 }

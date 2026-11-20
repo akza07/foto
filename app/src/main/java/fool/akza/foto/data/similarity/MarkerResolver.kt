@@ -32,8 +32,26 @@ object MarkerResolver {
      * trailing slash), regardless of how it is spelled in [markedDirs], so it can
      * be used directly as a registry key.
      */
-    fun nearestMarkedDir(filePath: String, markedDirs: Set<String>): String? {
-        val file = parse(filePath) ?: return null
+    fun nearestMarkedDir(filePath: String, markedDirs: Set<String>): String? =
+        nearestMarkedAt(filePath, markedDirs, includeSelf = false)
+
+    /**
+     * The owning group directory of a DIRECTORY: [dirPath] itself first, then
+     * each parent upward. This is the resolver's directory-side entry point —
+     * callers holding a photo's directory (the common cache shape) must not use
+     * [nearestMarkedDir], whose input is a file path and which therefore never
+     * considers the passed path itself.
+     */
+    fun nearestMarkedDirOf(dirPath: String, markedDirs: Set<String>): String? =
+        nearestMarkedAt(dirPath, markedDirs, includeSelf = true)
+
+    /**
+     * Shared walk: ancestors of [path] nearest-first. With [includeSelf] the
+     * whole [path] is the first candidate (directory semantics); without it the
+     * last component is treated as a file name and dropped (file semantics).
+     */
+    private fun nearestMarkedAt(path: String, markedDirs: Set<String>, includeSelf: Boolean): String? {
+        val file = parse(path) ?: return null
         if (file.parts.isEmpty()) return null
 
         val marked = HashSet<String>(markedDirs.size)
@@ -46,7 +64,8 @@ object MarkerResolver {
 
         // The file's own directory is the last component removed; depth 0 is the
         // root, which only exists for absolute paths.
-        for (depth in file.parts.size - 1 downTo 0) {
+        val start = if (includeSelf) file.parts.size else file.parts.size - 1
+        for (depth in start downTo 0) {
             val candidate = render(file.absolute, file.parts.subList(0, depth))
             if (candidate.isNotEmpty() && candidate in marked) return candidate
         }

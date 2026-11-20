@@ -273,22 +273,7 @@ internal fun isUnderNoMedia(dir: String?, markers: Set<String>): Boolean {
 }
 
 /**
- * True when any directory segment of [dirPath] starts with the group-folder
- * prefix: media moved into a "<prefix>-N" folder by the similarity screen
- * stays in the gallery but must stay out of the similarity pipeline, so those
- * directories are ignored wherever similarity candidates are gathered.
- * Segment-aware: "Pictures/Group-1" matches the prefix "Group",
- * "Pictures/Grouping" does not, and neither does a file merely named like the
- * prefix. Case-insensitive so changing the folder's case never re-includes it.
- */
-internal fun isGroupedDir(dirPath: String?, prefix: String): Boolean {
-    if (dirPath.isNullOrBlank() || prefix.isBlank()) return false
-    return dirPath.trim('/').split('/').any { it.startsWith(prefix, ignoreCase = true) }
-}
-
-
-/** Latest activity timestamp for a media item: whichever of added/modified is newer. */
-/**
+ * Latest activity timestamp for a media item: whichever of added/modified is newer.
  * Timestamp used for date sorting/grouping, in epoch milliseconds. Prefers the
  * capture time (MediaStore DATE_TAKEN / SAF last-modified) and falls back to the
  * import time so items without metadata still sort sensibly.

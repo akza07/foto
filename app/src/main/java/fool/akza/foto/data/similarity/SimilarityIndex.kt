@@ -159,7 +159,11 @@ object SimilarityIndex {
         val ownerByDir = HashMap<String, String?>(64)
         fun ownerOf(dirPath: String): String? {
             if (ownerByDir.containsKey(dirPath)) return ownerByDir[dirPath]
-            val owner = MarkerResolver.nearestMarkedDir(dirPath, markedDirs)
+            // Directory semantics: the item's own directory is the first
+            // candidate, so a member of a marked dir resolves to that dir —
+            // a file-path resolver here would skip the last component and
+            // miss the item's own folder entirely.
+            val owner = MarkerResolver.nearestMarkedDirOf(dirPath, markedDirs)
             ownerByDir[dirPath] = owner
             return owner
         }
