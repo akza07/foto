@@ -2,6 +2,10 @@ package fool.akza.foto.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,6 +14,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,8 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +44,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -173,6 +180,12 @@ private const val ProgressFinishTau = 0.05f
 internal const val ProgressSnapEpsilon = 0.002f
 
 /**
+ * A backwards step at least this large means a new run started rather than the
+ * same one correcting itself, so the bar snaps back instead of sweeping down.
+ */
+private const val ProgressRestartGap = 0.15f
+
+/**
  * One frame of the delete bar's chase toward [target].
  *
  * Always moves toward the target without overshooting, easing exponentially
@@ -187,6 +200,55 @@ internal fun chaseProgress(current: Float, target: Float, dtSeconds: Float): Flo
     if (abs(gap) <= ProgressSnapEpsilon) return target
     val tau = if (target >= 1f) ProgressFinishTau else ProgressChaseTau
     return current + gap * (1f - exp(-dtSeconds / tau))
+}
+
+/**
+ * One frame of a bar's motion toward [target], including the restart rule: a
+ * backwards step large enough to be a new run snaps instead of sweeping down,
+ * while small corrections still ease.
+ */
+internal fun chaseFrame(current: Float, target: Float, dtSeconds: Float): Float =
+    if (target < current - ProgressRestartGap) {
+        target.coerceIn(0f, 1f)
+    } else {
+        chaseProgress(current, target, dtSeconds)
+    }
+
+/**
+ * A frame-driven fraction that chases [target] instead of snapping to it.
+ *
+ * Every caller feeds the value from a count that updates in bursts (a file
+ * lands, then another), so a plain fraction moves the bar in steps. Chasing it
+ * keeps one continuous velocity across those bursts.
+ *
+ * Everything is keyed on [key], so a new run starts from [initialFraction]
+ * rather than animating backwards from the previous run's fraction. While
+ * [running] is false the loop stops and the value freezes, which is what lets a
+ * card animate out still showing its final state.
+ */
+@Composable
+internal fun rememberChasedFraction(
+    key: Any?,
+    target: Float,
+    running: Boolean = true,
+    initialFraction: Float = target.coerceIn(0f, 1f),
+): Float {
+    var shown by remember(key) { mutableFloatStateOf(initialFraction.coerceIn(0f, 1f)) }
+    val liveTarget by rememberUpdatedState(target.coerceIn(0f, 1f))
+    LaunchedEffect(key, running) {
+        if (!running) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    shown = chaseFrame(shown, liveTarget, dt)
+                }
+                lastNanos = now
+            }
+        }
+    }
+    return shown
 }
 
 /** Modal progress card used while a bulk delete copies/trashes items. */
@@ -215,21 +277,12 @@ internal fun DeleteProgressOverlay(
 
     // Frame-driven chase instead of a per-item tween, so the bar reads as one
     // continuous sweep no matter how fast or uneven the individual files are.
-    var shown by remember(runId) { mutableFloatStateOf(0f) }
-    val liveTarget by rememberUpdatedState(target)
-    LaunchedEffect(runId, visible) {
-        if (!visible) return@LaunchedEffect
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    shown = chaseProgress(shown, liveTarget, dt)
-                }
-                lastNanos = now
-            }
-        }
-    }
+    val shown = rememberChasedFraction(
+        key = runId,
+        target = target,
+        running = visible,
+        initialFraction = 0f,
+    )
     val animatedDone = (shown * targetTotal).roundToInt().coerceIn(0, targetTotal)
     val interaction = remember { MutableInteractionSource() }
 
@@ -277,15 +330,7 @@ internal fun DeleteProgressOverlay(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Spacer(Modifier.height(14.dp))
-                        LinearProgressIndicator(
-                            progress = { shown },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(50)),
-                            color = TextPrimary,
-                            trackColor = Border,
-                        )
+                        ProgressLine(fraction = shown)
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = stringResource(
@@ -303,10 +348,110 @@ internal fun DeleteProgressOverlay(
     }
 }
 
-/** Simple centered spinner + label overlay while a long operation runs. */
+/** Height of the progress line inside the modal cards. */
+private val CardLineHeight = 4.dp
+
+/**
+ * The modal cards' progress line: a rounded track with [fraction] filled in.
+ *
+ * Hand-rolled so the delete card and the busy card share one 4dp line. The
+ * stock Material indicator draws its own stop dot and gap, which reads as a
+ * detached blob at this weight.
+ */
 @Composable
-internal fun BusyOverlay(visible: Boolean, message: String) {
+private fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(CardLineHeight)
+            .clip(shape)
+            .background(Border),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(CardLineHeight)
+                .clip(shape)
+                .background(TextPrimary),
+        )
+    }
+}
+
+/**
+ * The same line for work with no count to report: one soft highlight travels
+ * across the track. It enters from off the left edge and leaves past the right
+ * one, so the loop restart never shows up as a jump.
+ */
+@Composable
+private fun IndeterminateLine(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    val transition = rememberInfiniteTransition(label = "busy-sweep")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_500, easing = LinearEasing)),
+        label = "busy-sweep-phase",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(CardLineHeight)
+            .clip(shape)
+            .background(Border),
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val segment = size.width * 0.42f
+            val start = (size.width + segment) * phase - segment
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        TextPrimary,
+                        Color.Transparent,
+                    ),
+                    startX = start,
+                    endX = start + segment,
+                ),
+                topLeft = Offset(start, 0f),
+                size = Size(segment, size.height),
+            )
+        }
+    }
+}
+
+/**
+ * Centered card shown while a long operation runs.
+ *
+ * The card itself is the loader: a title over one progress line. When the
+ * operation knows how many items it is working through ([total] > 0 — copy,
+ * move, group move) the line is determinate and animated by a live "N of M"
+ * row, so the wait has a shape and an end. Open-ended work (preparing a share,
+ * saving a crop) keeps the same line as a travelling highlight rather than
+ * parking a spinner ring in the middle of the card.
+ *
+ * [runId] only has to change when a new operation starts, so the line begins at
+ * the bottom instead of easing back from the previous run's fraction.
+ */
+@Composable
+internal fun BusyOverlay(
+    visible: Boolean,
+    message: String,
+    runId: Int = 0,
+    done: Int = 0,
+    total: Int = 0,
+) {
     val interaction = remember { MutableInteractionSource() }
+    val determinate = total > 0
+    val target = if (determinate) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val shown = rememberChasedFraction(
+        key = runId,
+        target = target,
+        running = visible && determinate,
+        initialFraction = 0f,
+    )
+    val shownDone = (shown * total).roundToInt().coerceIn(0, total)
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(180)),
@@ -335,27 +480,35 @@ internal fun BusyOverlay(visible: Boolean, message: String) {
                 ) + fadeOut(tween(140)),
             ) {
                 Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 32.dp),
                     shape = RoundedCornerShape(16.dp),
                     color = SurfaceColor,
                     border = BorderStroke(1.dp, Border),
                     shadowElevation = 8.dp,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.width(20.dp),
-                            strokeWidth = 2.dp,
-                            color = TextPrimary,
-                        )
+                    Column(modifier = Modifier.padding(20.dp)) {
                         Text(
                             text = message,
                             color = TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
+                        Spacer(Modifier.height(14.dp))
+                        if (determinate) ProgressLine(fraction = shown) else IndeterminateLine()
+                        if (determinate) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.delete_progress_count,
+                                    shownDone,
+                                    total,
+                                ),
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                            )
+                        }
                     }
                 }
             }

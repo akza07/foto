@@ -297,6 +297,10 @@ private const val MaxStagger = 0.6f
 // first). Caps the first-run decode cost for very large libraries.
 private const val CACHE_WARM_CAP = 600
 
+// Grace after a countable transfer finishes, so its determinate bar eases onto
+// 100% instead of the card exiting mid-sweep on a fast batch.
+private const val BusySettleMs = 320L
+
 // Where each album tile sits in the collapsed pile (matches FolderStack exactly).
 // First item (index 0) is the front cover on top; back cards peek at 4/8dp.
 private fun collapsedOffsetDp(index: Int): Pair<Float, Float> = when (index) {
@@ -932,11 +936,27 @@ fun GalleryScreen(
     var deleteProgressRun by remember { mutableIntStateOf(0) }
     // Shared busy overlay for single-item deletes and copy/move transfers.
     var busyMessage by remember { mutableStateOf<UiText?>(null) }
+    // Items the running transfer has worked through, and how many it will: the
+    // overlay draws a determinate bar for these and a sweep when [busyTotal] is
+    // zero (deleting, preparing a share).
+    var busyDone by remember { mutableIntStateOf(0) }
+    var busyTotal by remember { mutableIntStateOf(0) }
+    // Bumped per transfer so the overlay's bar starts at the bottom for a new
+    // operation instead of easing back from the previous one's fraction.
+    var busyRun by remember { mutableIntStateOf(0) }
     // Last non-null busy message, kept so the overlay can animate out.
     var lastBusyMessage by remember { mutableStateOf<UiText?>(null) }
     LaunchedEffect(busyMessage) {
         if (busyMessage != null) lastBusyMessage = busyMessage
     }
+    // Starts a busy run; [total] > 0 makes the overlay's line determinate.
+    val startBusy: (UiText, Int) -> Unit = { message, total ->
+        busyRun += 1
+        busyDone = 0
+        busyTotal = total
+        busyMessage = message
+    }
+    val stopBusy: () -> Unit = { busyMessage = null }
 
     // Surface MediaStore changes so the gallery reloads when files appear or
     // disappear. MainActivity's SyncCoordinator (debounced) emits; the composed
@@ -1098,7 +1118,7 @@ fun GalleryScreen(
         pendingGroupMove = null
         // The app-side copy work (if any) is done once the provider dialog returns.
         deleteProgress = null
-        busyMessage = null
+        stopBusy()
         val approved = result.resultCode == android.app.Activity.RESULT_OK
         if (!approved) {
             viewerDeleteInFlightUri = null
@@ -1192,9 +1212,18 @@ fun GalleryScreen(
         afterConsent: Boolean = false,
         treeGrant: Uri? = null,
     ) {
-        busyMessage = UiText.Res(R.string.similarity_action_group_folder)
+        startBusy(
+            UiText.Qty(R.plurals.similarity_group_moving, items.size),
+            items.size,
+        )
         val result = try {
-            MediaRepository.moveGroupToFolder(context, items, folderName, treeGrant)
+            MediaRepository.moveGroupToFolder(
+                context = context,
+                items = items,
+                folderName = folderName,
+                treeGrant = treeGrant,
+                onProgress = { done -> busyDone = done },
+            )
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Cancellation is a lifecycle event (the scope left composition), not
             // a provider error — rethrow so the coroutine ends instead of being
@@ -1207,7 +1236,11 @@ fun GalleryScreen(
             AppLog.w("similarity: group move failed", e)
             GroupMoveResult(failed = items)
         } finally {
-            busyMessage = null
+            // Let the bar land on 100% before the card leaves, including the
+            // consent-resume path where the list was already worked through.
+            busyDone = items.size
+            delay(BusySettleMs)
+            stopBusy()
         }
 
         val done = result.moved + result.copiedOnly
@@ -1393,7 +1426,7 @@ fun GalleryScreen(
                     deleteProgressRun += 1
                     deleteProgress = DeleteProgress(done = 0, total = items.size)
                 } else {
-                    busyMessage = UiText.Res(R.string.deleting)
+                    startBusy(UiText.Res(R.string.deleting), 0)
                 }
                 val trashed = mutableListOf<MediaItem>()
                 val deleted = mutableListOf<MediaItem>()
@@ -1420,7 +1453,7 @@ fun GalleryScreen(
                     }
                     deleteProgress = null
                 } else {
-                    busyMessage = null
+                    stopBusy()
                 }
                 if (deleted.isNotEmpty()) removeDeletedBatch(deleted)
                 if (trashed.isNotEmpty()) {
@@ -1444,7 +1477,7 @@ fun GalleryScreen(
                     )
                 } else {
                     deleteProgress = null
-                    busyMessage = null
+                    stopBusy()
                     reportDeleteFailure()
                     clearSelection()
                 }
@@ -1550,10 +1583,18 @@ fun GalleryScreen(
         if (toCopy != null && toCopy.isNotEmpty()) {
             val items = toCopy
             val count = items.size
-            busyMessage = UiText.Qty(R.plurals.copying_items, count)
+            startBusy(UiText.Qty(R.plurals.copying_items, count), count)
             transferScope.launch {
-                val done = MediaRepository.copyTo(context, items, uri)
-                busyMessage = null
+                val done = MediaRepository.copyTo(
+                    context = context,
+                    items = items,
+                    destTreeUri = uri,
+                    onProgress = { busyDone = it },
+                )
+                // Let the bar land on 100% before the card leaves.
+                busyDone = count
+                delay(BusySettleMs)
+                stopBusy()
                 clearSelection()
                 if (done > 0) {
                     toastKey += 1
@@ -1567,10 +1608,18 @@ fun GalleryScreen(
         } else if (toMove != null && toMove.isNotEmpty()) {
             val items = toMove
             val count = items.size
-            busyMessage = UiText.Qty(R.plurals.moving_items, count)
+            startBusy(UiText.Qty(R.plurals.moving_items, count), count)
             transferScope.launch {
-                val result = MediaRepository.moveTo(context, items, uri)
-                busyMessage = null
+                val result = MediaRepository.moveTo(
+                    context = context,
+                    items = items,
+                    destTreeUri = uri,
+                    onProgress = { busyDone = it },
+                )
+                // Let the bar land on 100% before the card leaves.
+                busyDone = count
+                delay(BusySettleMs)
+                stopBusy()
                 clearSelection()
                 when {
                     result.total == 0 -> {
@@ -1625,7 +1674,7 @@ fun GalleryScreen(
         if (items.isNotEmpty() && appSettings.allowSharing) {
             val stripMetadata = appSettings.stripShareMetadata
             val preparing = stripMetadata && items.any { !it.isVideo }
-            if (preparing) busyMessage = UiText.Res(R.string.share_preparing)
+            if (preparing) startBusy(UiText.Res(R.string.share_preparing), 0)
             try {
                 when (val result = MediaSharing.prepare(context, items, stripMetadata)) {
                     is ShareResult.Ready ->
@@ -1645,7 +1694,7 @@ fun GalleryScreen(
                 toastKey += 1
                 toastMessage = UiText.Res(R.string.share_metadata_failed)
             } finally {
-                busyMessage = null
+                stopBusy()
             }
         }
     }
@@ -2112,6 +2161,9 @@ fun GalleryScreen(
             BusyOverlay(
                 visible = busyMessage != null,
                 message = shownBusy.resolve(),
+                runId = busyRun,
+                done = busyDone,
+                total = busyTotal,
             )
         }
         BusyOverlay(

@@ -70,4 +70,19 @@ class DeleteProgressChaseTest {
         assertEquals(1f, shown, 0f)
         assertTrue(abs(shown - 1f) < 1e-6f)
     }
+
+    @Test
+    fun `a small backwards correction still eases instead of snapping`() {
+        val next = chaseFrame(current = 0.9f, target = 0.85f, dtSeconds = frame)
+        assertTrue("must move toward the new target", next in 0.85f..0.9f)
+        assertTrue("must not snap", next > 0.86f)
+    }
+
+    @Test
+    fun `a large backwards step is a restart and snaps`() {
+        // A finished pass (100%) starting over must not sweep backwards: the
+        // strip snaps to the new run's fraction and climbs from there.
+        assertEquals(0f, chaseFrame(current = 1f, target = 0f, dtSeconds = frame), 0f)
+        assertEquals(0.02f, chaseFrame(current = 0.9f, target = 0.02f, dtSeconds = frame), 0f)
+    }
 }

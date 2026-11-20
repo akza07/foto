@@ -730,16 +730,26 @@ object MediaRepository {
      * Works for both MediaStore and SAF items: each is streamed into a new
      * document created under the destination tree.
      */
-    suspend fun copyTo(context: Context, items: List<MediaItem>, destTreeUri: Uri): Int =
+    suspend fun copyTo(
+        context: Context,
+        items: List<MediaItem>,
+        destTreeUri: Uri,
+        onProgress: (Int) -> Unit = {},
+    ): Int =
         withContext(Dispatchers.IO) {
             if (items.isEmpty()) return@withContext 0
             val destDir = rootDocumentOf(context, destTreeUri) ?: return@withContext 0
             var copied = 0
+            var processed = 0
             for (item in items) {
                 try {
                     if (createAndCopy(context, item, destDir)) copied++
                 } catch (e: Exception) {
                     AppLog.w("copy failed for ${item.uri}", e)
+                } finally {
+                    // Counted even when the copy failed: the caller's bar is
+                    // about items left to work through, not items that worked.
+                    onProgress(++processed)
                 }
             }
             copied
@@ -754,12 +764,18 @@ object MediaRepository {
      * deleted); [MoveResult.copiedOnly] were copied but the original could not be
      * removed, so the caller can tell the user rather than silently duplicating.
      */
-    suspend fun moveTo(context: Context, items: List<MediaItem>, destTreeUri: Uri): MoveResult =
+    suspend fun moveTo(
+        context: Context,
+        items: List<MediaItem>,
+        destTreeUri: Uri,
+        onProgress: (Int) -> Unit = {},
+    ): MoveResult =
         withContext(Dispatchers.IO) {
             if (items.isEmpty()) return@withContext MoveResult(0, 0)
             val destDir = rootDocumentOf(context, destTreeUri) ?: return@withContext MoveResult(0, 0)
             var moved = 0
             var copiedOnly = 0
+            var processed = 0
             for (item in items) {
                 try {
                     if (createAndCopy(context, item, destDir)) {
@@ -767,6 +783,8 @@ object MediaRepository {
                     }
                 } catch (e: Exception) {
                     AppLog.w("move failed for ${item.uri}", e)
+                } finally {
+                    onProgress(++processed)
                 }
             }
             MoveResult(moved, copiedOnly)
@@ -796,6 +814,7 @@ object MediaRepository {
         items: List<MediaItem>,
         folderName: String,
         treeGrant: Uri? = null,
+        onProgress: (Int) -> Unit = {},
     ): GroupMoveResult = withContext(Dispatchers.IO) {
         val best = items.firstOrNull()
             ?: return@withContext GroupMoveResult()
@@ -872,60 +891,67 @@ object MediaRepository {
             grantDir = created
         }
 
+        var processed = 0
         for (item in items) {
-            if (item.safTreeUri != null) {
-                val dir = safDir
-                if (dir == null) {
-                    failed += item
-                    continue
-                }
-                try {
-                    if (createAndCopy(context, item, dir)) {
-                        if (deleteSource(context, item)) moved += item else copiedOnly += item
-                    } else {
+            try {
+                if (item.safTreeUri != null) {
+                    val dir = safDir
+                    if (dir == null) {
+                        failed += item
+                        continue
+                    }
+                    try {
+                        if (createAndCopy(context, item, dir)) {
+                            if (deleteSource(context, item)) moved += item else copiedOnly += item
+                        } else {
+                            failed += item
+                        }
+                    } catch (e: Exception) {
+                        AppLog.w("similarity: group move failed for ${item.uri}", e)
                         failed += item
                     }
-                } catch (e: Exception) {
-                    AppLog.w("similarity: group move failed for ${item.uri}", e)
-                    failed += item
-                }
-            } else if (coveredByGrant(item) && grantDir != null) {
-                try {
-                    if (createAndCopy(context, item, grantDir)) {
-                        if (deleteSource(context, item)) moved += item else copiedOnly += item
-                    } else {
+                } else if (coveredByGrant(item) && grantDir != null) {
+                    try {
+                        if (createAndCopy(context, item, grantDir)) {
+                            if (deleteSource(context, item)) moved += item else copiedOnly += item
+                        } else {
+                            failed += item
+                        }
+                    } catch (e: Exception) {
+                        AppLog.w("similarity: group move failed for ${item.uri}", e)
                         failed += item
                     }
-                } catch (e: Exception) {
-                    AppLog.w("similarity: group move failed for ${item.uri}", e)
-                    failed += item
-                }
-            } else {
-                if (mediaStoreTarget == null) {
-                    failed += item
-                    continue
-                }
-                try {
-                    val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreTarget)
+                } else {
+                    if (mediaStoreTarget == null) {
+                        failed += item
+                        continue
                     }
-                    val uri = if (item.id != 0L) mediaCollectionUri(item.isVideo, item.id) else item.uri
-                    if (context.contentResolver.update(uri, values, null, null) > 0) {
-                        moved += item
-                    } else {
+                    try {
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreTarget)
+                        }
+                        val uri = if (item.id != 0L) mediaCollectionUri(item.isVideo, item.id) else item.uri
+                        if (context.contentResolver.update(uri, values, null, null) > 0) {
+                            moved += item
+                        } else {
+                            failed += item
+                        }
+                    } catch (e: android.app.RecoverableSecurityException) {
+                        // API 29: the provider hands back the exact consent intent.
+                        consentItems += item
+                        if (api29Consent == null) api29Consent = e.userAction.actionIntent.intentSender
+                    } catch (e: SecurityException) {
+                        // API 30+: consent is obtained via one createWriteRequest below.
+                        consentItems += item
+                    } catch (e: Exception) {
+                        AppLog.w("similarity: group move failed for ${item.uri}", e)
                         failed += item
                     }
-                } catch (e: android.app.RecoverableSecurityException) {
-                    // API 29: the provider hands back the exact consent intent.
-                    consentItems += item
-                    if (api29Consent == null) api29Consent = e.userAction.actionIntent.intentSender
-                } catch (e: SecurityException) {
-                    // API 30+: consent is obtained via one createWriteRequest below.
-                    consentItems += item
-                } catch (e: Exception) {
-                    AppLog.w("similarity: group move failed for ${item.uri}", e)
-                    failed += item
                 }
+            } finally {
+                // Reported even for a consent-blocked or failed item: the
+                // caller's bar tracks items left to work through.
+                onProgress(++processed)
             }
         }
 

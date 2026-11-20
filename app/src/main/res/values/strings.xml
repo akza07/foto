@@ -430,6 +430,10 @@
         <item quantity="one">Moving %1$d item…</item>
         <item quantity="other">Moving %1$d items…</item>
     </plurals>
+    <plurals name="similarity_group_moving">
+        <item quantity="one">Moving %1$d photo into a group folder…</item>
+        <item quantity="other">Moving %1$d photos into a group folder…</item>
+    </plurals>
     <string name="share_preparing">Removing metadata…</string>
     <string name="share_metadata_failed">Couldn\'t prepare a photo without metadata. Nothing was shared.</string>
     <plurals name="delete_confirm_count">
@@ -547,7 +551,6 @@
     <string name="similarity_truncated">The list was capped for speed; some groups may be missing.</string>
     <string name="similarity_privacy_note">Fingerprints are computed and stored only on this device.</string>
     <string name="similarity_action_keep_best">Keep best</string>
-    <string name="similarity_action_group_folder">Move to group folder</string>
     <string name="similarity_group_confirm_action">Move &amp; group</string>
     <string name="similarity_action_group">Group</string>
     <string name="similarity_group_confirm_title">Group %1$d photos?</string>

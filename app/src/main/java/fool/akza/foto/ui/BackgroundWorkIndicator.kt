@@ -262,7 +262,7 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(180)),
         ) {
-            ProgressLine(fraction = pass.done.toFloat() / pass.total)
+            ProgressLine(fraction = pass.done.toFloat() / pass.total, passLabel = pass.label)
         }
     }
 }
@@ -271,9 +271,16 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
  * The thin determinate line under the row. Hand-rolled: the stock Material
  * indicator draws its own stop dot and gap, which does not fit a 2dp line, and
  * the passes here are always countable.
+ *
+ * The fraction chases the reported count rather than following it directly: the
+ * indexers report in bursts (a batch of rows lands, then the next), and a bar
+ * that jumps to each report reads as stutter rather than progress. The chase is
+ * keyed on the pass, so switching from caching to indexing starts at that
+ * pass's own fraction instead of sweeping back from the previous one.
  */
 @Composable
-private fun ProgressLine(fraction: Float) {
+private fun ProgressLine(fraction: Float, passLabel: Int) {
+    val shown = rememberChasedFraction(key = passLabel, target = fraction)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -284,7 +291,7 @@ private fun ProgressLine(fraction: Float) {
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxWidth(shown.coerceIn(0f, 1f))
                 .height(ProgressLineHeight)
                 .clip(LineShape)
                 .background(TextMuted.copy(alpha = TextMuted.alpha * 0.7f)),
