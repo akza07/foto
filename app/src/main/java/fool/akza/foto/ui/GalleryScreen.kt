@@ -122,6 +122,7 @@ import androidx.compose.ui.zIndex
 import fool.akza.foto.AppLog
 import fool.akza.foto.data.GalleryContent
 import fool.akza.foto.data.GalleryDirectory
+import fool.akza.foto.data.GalleryHierarchy
 import fool.akza.foto.data.DeleteAttempt
 import fool.akza.foto.data.DeleteResult
 import fool.akza.foto.data.GalleryEvents
@@ -439,7 +440,10 @@ fun GalleryScreen(
     // this is the same snapshot the similarity screen builds, taken early.
     val similarityVersion by SimilarityStore.version.collectAsState()
     val similarityGeneration by SimilarityIndexer.generation.collectAsState()
-    val similarityProgress by SimilarityIndexer.progress.collectAsState()
+    // Indexing progress is read lazily at the similarity tile (see the
+    // similarityIndexing lambda passed to MainGalleryGrid) instead of being
+    // collected here: a StateFlow collected at this scope would recompose the
+    // whole gallery ~10x/second while a background index pass runs.
     var similarityTile by remember { mutableStateOf(SimilarityTileState()) }
     // Full library (folders + loose), used for name search. Populated by the
     // same pass that warms the thumbnail cache.
@@ -506,23 +510,32 @@ fun GalleryScreen(
         }
     }
 
-    val hierarchy = remember(
+    // The full-library sort/group used to run inline in a remember block on
+    // the main thread, recomputing on every library reload. It now runs on the
+    // default dispatcher and keeps the previous tree until the new one lands,
+    // so the albums grid never flashes blank while the hierarchy rebuilds.
+    var hierarchy by remember {
+        mutableStateOf(GalleryHierarchy(directories = emptyList(), rootItems = emptyList()))
+    }
+    LaunchedEffect(
         visibleContent,
         appSettings.sortOrder,
         appSettings.requireExplicit,
         appSettings.selectedTreeUris,
     ) {
-        val selectedRoots = if (appSettings.requireExplicit) {
-            appSettings.selectedTreeUris.mapNotNull { treeUri ->
-                MediaRepository.treeUriToRelativePath(context, treeUri)
-            }
-        } else emptyList()
-        buildDirectoryHierarchy(
-            visibleContent?.allItems.orEmpty(),
-            appSettings.sortOrder,
-            selectedRoots,
-            storageFolderLabel,
-        )
+        hierarchy = withContext(Dispatchers.Default) {
+            val selectedRoots = if (appSettings.requireExplicit) {
+                appSettings.selectedTreeUris.mapNotNull { treeUri ->
+                    MediaRepository.treeUriToRelativePath(context, treeUri)
+                }
+            } else emptyList()
+            buildDirectoryHierarchy(
+                visibleContent?.allItems.orEmpty(),
+                appSettings.sortOrder,
+                selectedRoots,
+                storageFolderLabel,
+            )
+        }
     }
     fun findDirectory(path: String, dirs: List<GalleryDirectory> = hierarchy.directories): GalleryDirectory? {
         for (directory in dirs) {
@@ -683,6 +696,13 @@ fun GalleryScreen(
         appSettings.similarityIndexing,
         allItems,
     ) {
+        // Grouping walks the whole library, so it must not pile onto a pass
+        // that is already hashing every photo, nor restart per version bump:
+        // wait for the indexer to go quiet, then debounce so a flurry of store
+        // writes coalesces into one rebuild. The completed pass bumps
+        // [SimilarityIndexer.generation], which re-runs this effect anyway.
+        if (SimilarityIndexer.progress.value.isIndexing) return@LaunchedEffect
+        delay(250)
         similarityTile = if (!appSettings.similarityIndexing) {
             SimilarityTileState(groupCount = 0, disabled = true)
         } else {
@@ -1465,15 +1485,20 @@ fun GalleryScreen(
     // so existing group folders still count.
     // With a SAF grant over the folder the move never raises the system write
     // consent; without one, the user is offered the grant once and may decline.
-    fun coveringGroupGrant(dirPath: String?): Uri? {
+    // The persisted SAF grant that covers [dirPath], looked up off the main
+    // thread: resolving each tree URI into its relative path is a content-
+    // resolver query, and this runs from the grouping flow (main dispatcher).
+    suspend fun coveringGroupGrant(dirPath: String?): Uri? {
         val dir = dirPath?.trim('/') ?: return null
-        val candidates =
-            SettingsRepository.groupTreeUris() + SettingsRepository.settings.value.selectedTreeUris
-        for (tree in candidates) {
-            val rel = MediaRepository.treeUriToRelativePath(context, tree)?.trim('/') ?: continue
-            if (rel.isBlank() || dir.startsWith(rel, ignoreCase = true)) return Uri.parse(tree)
+        return withContext(Dispatchers.IO) {
+            val candidates =
+                SettingsRepository.groupTreeUris() + SettingsRepository.settings.value.selectedTreeUris
+            for (tree in candidates) {
+                val rel = MediaRepository.treeUriToRelativePath(context, tree)?.trim('/') ?: continue
+                if (rel.isBlank() || dir.startsWith(rel, ignoreCase = true)) return@withContext Uri.parse(tree)
+            }
+            null
         }
-        return null
     }
 
     // The destination is the user's remembered choice ("" = beside the best
@@ -1704,8 +1729,12 @@ fun GalleryScreen(
     // and reports what it could not move.
     val addToGroupOf: (SimilarityGroup, GroupedSection) -> Unit = { group, section ->
         hideSimilarityCards(group.items)
-        val grant = coveringGroupGrant(section.dirPath)
-        scope.launch { performGroupAdd(group.items, section, treeGrant = grant) }
+        scope.launch {
+            // Grant lookup is a suspend SAF query; run it inside the coroutine
+            // so the content-resolver reads stay off the main thread.
+            val grant = coveringGroupGrant(section.dirPath)
+            performGroupAdd(group.items, section, treeGrant = grant)
+        }
     }
 
     val markGroupNotSimilar: (SimilarityGroup) -> Unit = { group ->
@@ -1928,7 +1957,7 @@ fun GalleryScreen(
             insights = insightsTile,
             onInsightsClick = { if (directoryStack.isEmpty()) showInsights = true },
             similarity = similarityTile,
-            similarityIndexing = similarityProgress.isIndexing,
+            similarityIndexing = { SimilarityIndexer.progress.value.isIndexing },
             onSimilarityClick = { if (directoryStack.isEmpty()) showSimilarity = true },
             minTileSize = appSettings.gridSize.minTileDp.dp,
             sortOrder = appSettings.sortOrder,
@@ -2369,7 +2398,7 @@ fun GalleryScreen(
                 visible = busyMessage != null,
                 message = shownBusy.resolve(),
                 runId = busyRun,
-                done = busyDone,
+                done = { busyDone },
                 total = busyTotal,
             )
         }
@@ -2870,7 +2899,7 @@ private fun MainGalleryGrid(
     insights: AttentionTile? = null,
     onInsightsClick: () -> Unit = {},
     similarity: SimilarityTileState? = null,
-    similarityIndexing: Boolean = false,
+    similarityIndexing: () -> Boolean = { false },
     onSimilarityClick: () -> Unit = {},
 ) {
     val gridState = rememberLazyGridState()
@@ -3139,7 +3168,7 @@ private fun MainGalleryGrid(
                         item(key = "similarity") {
                             SimilarityTile(
                                 state = tile,
-                                isIndexing = similarityIndexing,
+                                isIndexing = similarityIndexing(),
                                 onClick = onSimilarityClick,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(180),

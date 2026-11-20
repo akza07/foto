@@ -466,12 +466,15 @@ internal fun BusyOverlay(
     visible: Boolean,
     message: String,
     runId: Int = 0,
-    done: Int = 0,
+    done: () -> Int = { 0 },
     total: Int = 0,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val determinate = total > 0
-    val target = if (determinate) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+    // [done] is a lambda so its caller can hand over a snapshot state read
+    // without subscribing the whole screen to a per-file progress stream: the
+    // read lands here, in the overlay's own recomposition scope.
+    val target = if (determinate) (done().toFloat() / total).coerceIn(0f, 1f) else 0f
     val shown = rememberChasedFraction(
         key = runId,
         target = target,

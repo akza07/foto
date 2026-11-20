@@ -87,6 +87,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.canonicalDirPath
@@ -181,7 +184,10 @@ internal fun SimilarityScreen(
     val settings by SettingsRepository.settings.collectAsState()
     val storeVersion by SimilarityStore.version.collectAsState()
     val indexGeneration by SimilarityIndexer.generation.collectAsState()
-    val progress by SimilarityIndexer.progress.collectAsState()
+    // Indexing progress is read lazily inside the leaf composables below (the
+    // summary card and the empty-state body), never collected at this screen
+    // scope: a StateFlow collected here would recompose the whole list ~10x/
+    // second while a background index pass runs.
 
     var snapshot by remember { mutableStateOf<SimilaritySnapshot?>(null) }
     // The group *and* its 1-based position in the list: the position is part of
@@ -208,16 +214,20 @@ internal fun SimilarityScreen(
     // actually uses, derived from the same items the Albums view groups — an
     // in-app list, not a system picker, so it opens instantly and styles like
     // the rest of the app. Counted so a folder of 2 vacation photos is not
-    // mistaken for the camera roll.
-    val directoryOptions = remember(items) {
-        items.asSequence()
-            .mapNotNull { it.canonicalDirPath()?.trim('/') }
-            .filter { it.isNotBlank() }
-            .groupingBy { it }
-            .eachCount()
-            .map { (dir, count) -> DirectoryOption(dirPath = dir, photoCount = count) }
-            .sortedBy { it.dirPath.lowercase() }
-            .toList()
+    // mistaken for the camera roll. Derived on the default dispatcher, keeping
+    // the previous list until the new one lands (one-frame-stale is fine).
+    var directoryOptions by remember { mutableStateOf<List<DirectoryOption>>(emptyList()) }
+    LaunchedEffect(items) {
+        directoryOptions = withContext(Dispatchers.Default) {
+            items.asSequence()
+                .mapNotNull { it.canonicalDirPath()?.trim('/') }
+                .filter { it.isNotBlank() }
+                .groupingBy { it }
+                .eachCount()
+                .map { (dir, count) -> DirectoryOption(dirPath = dir, photoCount = count) }
+                .sortedBy { it.dirPath.lowercase() }
+                .toList()
+        }
     }
 
     // The default name needs a folder scan (highest existing N at the
@@ -243,6 +253,14 @@ internal fun SimilarityScreen(
         items,
         indexingEnabled,
     ) {
+        // A grouping pass walks the whole library, so it must not pile onto a
+        // pass that is already hashing every photo, nor restart per store
+        // version bump: wait for the indexer to go quiet, then debounce so a
+        // flurry of store writes coalesces into one rebuild. The completed pass
+        // bumps [SimilarityIndexer.generation], which re-runs this effect
+        // anyway.
+        if (SimilarityIndexer.progress.value.isIndexing) return@LaunchedEffect
+        delay(250)
         snapshot = if (!indexingEnabled) {
             SimilaritySnapshot(emptyList(), 0)
         } else {
@@ -276,7 +294,7 @@ internal fun SimilarityScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { SimilaritySummaryCard(snapshot = loaded, isIndexing = progress.isIndexing) }
+            item { SimilaritySummaryCard(snapshot = loaded, isIndexing = { SimilarityIndexer.progress.value.isIndexing }) }
 
             item {
                 Text(
@@ -292,7 +310,7 @@ internal fun SimilarityScreen(
                 !indexingEnabled -> item {
                     EmptySimilarity(
                         title = stringResource(R.string.similarity_empty_disabled_title),
-                        body = stringResource(R.string.similarity_empty_disabled_body),
+                        body = { stringResource(R.string.similarity_empty_disabled_body) },
                         actionLabel = stringResource(R.string.similarity_empty_settings_action),
                         onAction = onOpenSettings,
                     )
@@ -320,10 +338,12 @@ internal fun SimilarityScreen(
                     // land here rather than on a blank screen.
                     EmptySimilarity(
                         title = stringResource(R.string.similarity_empty_title),
-                        body = if (progress.isIndexing) {
-                            stringResource(R.string.similarity_empty_indexing)
-                        } else {
-                            stringResource(R.string.similarity_empty_body)
+                        body = {
+                            if (SimilarityIndexer.progress.value.isIndexing) {
+                                stringResource(R.string.similarity_empty_indexing)
+                            } else {
+                                stringResource(R.string.similarity_empty_body)
+                            }
                         },
                     )
                 }
@@ -465,7 +485,7 @@ internal fun SimilarityScreen(
  * in the index, and which algorithm produced it.
  */
 @Composable
-private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: Boolean) {
+private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: () -> Boolean) {
     val groups = snapshot?.groups?.size ?: 0
     val duplicates = snapshot?.duplicatePhotos ?: 0
     val indexed = snapshot?.indexedPhotos ?: 0
@@ -528,7 +548,7 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: Boo
                     fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(8.dp))
-                if (isIndexing) {
+                if (isIndexing()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(14.dp),
@@ -1512,7 +1532,7 @@ private fun formatBytes(bytes: Long): String = when {
 @Composable
 private fun EmptySimilarity(
     title: String,
-    body: String,
+    body: @Composable () -> String,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
@@ -1549,7 +1569,7 @@ private fun EmptySimilarity(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = body,
+            text = body(),
             color = TextMuted,
             fontSize = 14.sp,
             lineHeight = 20.sp,
