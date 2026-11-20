@@ -809,28 +809,36 @@ object MediaRepository {
 
     /**
      * Moves a whole duplicate group into a sibling directory named [folderName]
-     * under the best (first) item's parent. Grouped media stays in the gallery:
-     * the directory gets a `.foto_grouping.jsonc` marker, so its photos are
-     * filtered as grouped while membership is just the directory's contents
-     * (new similar photos can join it later). Nothing is deleted, nothing is
-     * hidden.
+     * under the best (first) item's parent — or, when [destinationDirPath] is
+     * given, inside that directory, so a group spanning several source folders
+     * lands somewhere the user chose and the app remembers. Grouped media
+     * stays in the gallery: the directory gets a `.foto_grouping.jsonc` marker,
+     * so its photos are filtered as grouped while membership is just the
+     * directory's contents (new similar photos can join it later). Nothing is
+     * deleted, nothing is hidden.
      *
      * MediaStore rows relocate with a RELATIVE_PATH update (the platform moves
      * the row and the bytes); SAF items are copied into the created directory
      * document and the source deleted, exactly like [moveTo]. A mixed group is
-     * fine: the folder lives under the best item's parent and every member
-     * lands there. One write-consent request covers the refused MediaStore rows.
+     * fine: every member lands in the one created folder. One write-consent
+     * request covers the refused MediaStore rows.
      *
-     * [treeGrant], when it covers an item's parent, routes that item through the
-     * document provider instead: a persisted SAF grant writes directly, with no
-     * per-action system consent, and the moved copies become app-owned so any
-     * future action on them is prompt-free too. Items outside the grant keep the
-     * MediaStore route.
+     * [treeGrant], when it covers the target directory, routes the move through
+     * the document provider instead: a persisted SAF grant writes directly, with
+     * no per-action system consent, and the moved copies become app-owned so any
+     * future action on them is prompt-free too. Items outside the grant keep
+     * the MediaStore route.
      */
     suspend fun moveGroupToFolder(
         context: Context,
         items: List<MediaItem>,
         folderName: String,
+        /**
+         * Canonical directory path the group folder is created in (e.g.
+         * "Pictures/Groups"), or null to keep the legacy placement beside the
+         * group's best photo.
+         */
+        destinationDirPath: String? = null,
         treeGrant: Uri? = null,
         onProgress: (Int) -> Unit = {},
     ): GroupMoveResult = withContext(Dispatchers.IO) {
@@ -842,11 +850,17 @@ object MediaRepository {
         val consentItems = ArrayList<MediaItem>()
         var api29Consent: IntentSender? = null
 
-        // The folder lives under the best item's parent, so the group stays
-        // together even when its members come from different directories.
-        val mediaStoreTarget = best.relativePath
-            ?.trimEnd('/')
-            ?.let { dir -> if (dir.isBlank()) "$folderName/" else "$dir/$folderName/" }
+        // The chosen destination decides where the folder lives; the legacy
+        // default is the best item's parent, which is arbitrary when a group
+        // spans directories — the destination exists to make it predictable.
+        val dest = destinationDirPath?.trim('/')
+        val mediaStoreTarget = if (dest != null) {
+            if (dest.isBlank()) "$folderName/" else "$dest/$folderName/"
+        } else {
+            best.relativePath
+                ?.trimEnd('/')
+                ?.let { dir -> if (dir.isBlank()) "$folderName/" else "$dir/$folderName/" }
+        }
 
         // Directory documents, created once per parent kind (unique name if the
         // provider refuses the exact one). SAF items land under the best item's
@@ -855,6 +869,10 @@ object MediaRepository {
         // keeps them a pair either way.
         var safDir: Uri? = null
         var grantDir: Uri? = null
+        // Destination mode: the tree the chosen folder was created under, kept
+        // for the marker write — the folder is where the group lives even when
+        // no member is itself a SAF item.
+        var destTree: Uri? = null
         val grantRelPath = treeGrant?.let { treeUriToRelativePath(context, it.toString()) }
 
         fun createDirUnder(parent: Uri): Uri? = runCatching {
@@ -870,6 +888,36 @@ object MediaRepository {
             }
         }.onFailure { e -> AppLog.w("similarity: couldn't create group folder", e) }
             .getOrNull()
+
+        /** The parent document of [dir] under [tree], or null when unreachable. */
+        fun dirDocUnder(tree: Uri, dir: String): Uri? = runCatching {
+            val treeDocId = DocumentsContract.getTreeDocumentId(tree)
+            val volume = treeDocId.substringBefore(":", "")
+            val docId = if (volume.isEmpty()) treeDocId else "$volume:$dir"
+            DocumentsContract.buildDocumentUriUsingTree(tree, docId)
+        }.getOrNull()
+
+        /** True when [tree]'s granted subtree contains [dir]. */
+        fun treeCovers(tree: Uri, dir: String): Boolean = runCatching {
+            val rel = treeUriToRelativePath(context, tree.toString())?.trim('/') ?: return false
+            rel.isBlank() || dir.startsWith(rel, ignoreCase = true)
+        }.getOrDefault(false)
+
+        /** Copies [item] into [dir] and deletes the source when the copy lands. */
+        fun copyIntoDir(item: MediaItem, dir: Uri?) {
+            try {
+                if (dir == null || !createAndCopy(context, item, dir)) {
+                    failed += item
+                } else if (deleteSource(context, item)) {
+                    moved += item
+                } else {
+                    copiedOnly += item
+                }
+            } catch (e: Exception) {
+                AppLog.w("similarity: group move failed for ${item.uri}", e)
+                failed += item
+            }
+        }
 
         /** True when [treeGrant] covers [item]'s parent directory. */
         fun coveredByGrant(item: MediaItem): Boolean {
@@ -888,57 +936,81 @@ object MediaRepository {
             DocumentsContract.buildDocumentUriUsingTree(treeGrant, docId)
         }.getOrNull()
 
-        if (items.any { it.safTreeUri != null }) {
-            safDir = runCatching {
-                val tree = Uri.parse(best.safTreeUri)
-                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, best.bucketId)
-                createDirUnder(parent)
-            }.getOrNull()
-        }
-        if (treeGrant != null && items.any { coveredByGrant(it) }) {
-            // The grant route uses each item's own parent so a cross-parent
-            // group stays in place; the common single-parent case shares one
-            // directory because every item resolves to the same document.
-            var created: Uri? = null
-            for (item in items) {
-                if (!coveredByGrant(item)) continue
-                val parent = grantParentDoc(item) ?: continue
-                if (created == null) created = createDirUnder(parent)
-                if (created == null) break
+        if (dest != null) {
+            // Destination mode: one folder at the chosen path, reached through
+            // whichever granted tree contains it — the items' own trees first,
+            // then the covering grant — so every member lands in one place and
+            // a covering tree means no system consent at all. A destination no
+            // tree reaches keeps the MediaStore route; SAF items cannot follow
+            // there and are reported as failed rather than silently split.
+            destTree = items.mapNotNull { it.safTreeUri }
+                .mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+                .plus(listOfNotNull(treeGrant))
+                .firstOrNull { treeCovers(it, dest) }
+            safDir = destTree?.let { tree -> dirDocUnder(tree, dest) }?.let { createDirUnder(it) }
+        } else {
+            if (items.any { it.safTreeUri != null }) {
+                safDir = runCatching {
+                    val tree = Uri.parse(best.safTreeUri)
+                    val parent = DocumentsContract.buildDocumentUriUsingTree(tree, best.bucketId)
+                    createDirUnder(parent)
+                }.getOrNull()
             }
-            grantDir = created
+            if (treeGrant != null && items.any { coveredByGrant(it) }) {
+                // The grant route uses each item's own parent so a cross-parent
+                // group stays in place; the common single-parent case shares one
+                // directory because every item resolves to the same document.
+                var created: Uri? = null
+                for (item in items) {
+                    if (!coveredByGrant(item)) continue
+                    val parent = grantParentDoc(item) ?: continue
+                    if (created == null) created = createDirUnder(parent)
+                    if (created == null) break
+                }
+                grantDir = created
+            }
         }
 
         var processed = 0
         for (item in items) {
             try {
-                if (item.safTreeUri != null) {
-                    val dir = safDir
-                    if (dir == null) {
+                if (dest != null) {
+                    // One folder, one route: SAF-reachable destinations take
+                    // every item through the document provider; the rest fall
+                    // back to MediaStore, where only MediaStore items can go.
+                    if (safDir != null) {
+                        copyIntoDir(item, safDir)
+                    } else if (item.safTreeUri != null) {
                         failed += item
-                        continue
-                    }
-                    try {
-                        if (createAndCopy(context, item, dir)) {
-                            if (deleteSource(context, item)) moved += item else copiedOnly += item
-                        } else {
+                    } else if (mediaStoreTarget != null) {
+                        try {
+                            val values = ContentValues().apply {
+                                put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreTarget)
+                            }
+                            val uri = if (item.id != 0L) mediaCollectionUri(item.isVideo, item.id) else item.uri
+                            if (context.contentResolver.update(uri, values, null, null) > 0) {
+                                moved += item
+                            } else {
+                                failed += item
+                            }
+                        } catch (e: android.app.RecoverableSecurityException) {
+                            // API 29: the provider hands back the exact consent intent.
+                            consentItems += item
+                            if (api29Consent == null) api29Consent = e.userAction.actionIntent.intentSender
+                        } catch (e: SecurityException) {
+                            // API 30+: consent is obtained via one createWriteRequest below.
+                            consentItems += item
+                        } catch (e: Exception) {
+                            AppLog.w("similarity: group move failed for ${item.uri}", e)
                             failed += item
                         }
-                    } catch (e: Exception) {
-                        AppLog.w("similarity: group move failed for ${item.uri}", e)
+                    } else {
                         failed += item
                     }
+                } else if (item.safTreeUri != null) {
+                    copyIntoDir(item, safDir)
                 } else if (coveredByGrant(item) && grantDir != null) {
-                    try {
-                        if (createAndCopy(context, item, grantDir)) {
-                            if (deleteSource(context, item)) moved += item else copiedOnly += item
-                        } else {
-                            failed += item
-                        }
-                    } catch (e: Exception) {
-                        AppLog.w("similarity: group move failed for ${item.uri}", e)
-                        failed += item
-                    }
+                    copyIntoDir(item, grantDir)
                 } else {
                     if (mediaStoreTarget == null) {
                         failed += item
@@ -985,10 +1057,14 @@ object MediaRepository {
                     landed = landed,
                     best = best,
                     mediaStoreTarget = mediaStoreTarget?.trim('/'),
-                    safTree = best.safTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() },
+                    safTree = destTree
+                        ?: best.safTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() },
                     safDir = safDir,
-                    grantTree = treeGrant,
-                    grantDir = grantDir,
+                    grantTree = if (destTree == null) treeGrant else null,
+                    grantDir = if (destTree == null) grantDir else null,
+                    // Destination mode landed everything through safDir when the
+                    // destination was SAF-reachable; the marker belongs there.
+                    allLandedInSafDir = destTree != null && safDir != null,
                 )
             }.onFailure { e -> AppLog.w("similarity: registering the group failed", e) }
         }
@@ -1354,6 +1430,13 @@ object MediaRepository {
         safDir: Uri?,
         grantTree: Uri?,
         grantDir: Uri?,
+        /**
+         * True when every landed item was copied into [safDir] (destination
+         * mode): the folder is then provably where the group lives, even when
+         * no member is itself a SAF item, so the SAF route is taken without the
+         * landed-SAF check that guards the legacy best-parent placement.
+         */
+        allLandedInSafDir: Boolean = false,
     ) {
         val safDocId = safDir?.let {
             runCatching { DocumentsContract.getDocumentId(it) }.getOrNull()
@@ -1365,9 +1448,13 @@ object MediaRepository {
         // One directory owns the group, mirroring the move: SAF members land in
         // the folder created under their own tree, grant-covered members in the
         // folder created under the grant. A mixed group registers under the SAF
-        // copy (the same-name folders keep the pair together).
+        // copy (the same-name folders keep the pair together). The landed-SAF
+        // check keeps a legacy move whose SAF leg failed from registering an
+        // empty folder; destination mode bypasses it because every landed item
+        // went through that one folder.
         val route: Pair<Uri, String>? = when {
-            safTree != null && safDocId != null && landed.any { it.safTreeUri != null } ->
+            safTree != null && safDocId != null &&
+                (allLandedInSafDir || landed.any { it.safTreeUri != null }) ->
                 safTree to safDocId
             grantTree != null && grantDocId != null ->
                 grantTree to grantDocId

@@ -554,7 +554,12 @@
     <string name="similarity_group_confirm_action">Move &amp; group</string>
     <string name="similarity_action_group">Group</string>
     <string name="similarity_group_confirm_title">Group %1$d photos?</string>
-    <string name="similarity_group_confirm_message_name">Into a folder beside them — name it below. The default keeps your group-folder naming.</string>
+    <string name="similarity_group_confirm_message_name">Into a new folder — name it below and pick where it goes.</string>
+    <string name="similarity_group_destination_label">Group folder goes in</string>
+    <string name="similarity_group_destination_beside">Beside the group\'s photos</string>
+    <string name="similarity_group_destination_beside_hint">Wherever the group\'s best photo lives</string>
+    <string name="similarity_group_destination_pick_title">Choose a folder</string>
+    <string name="similarity_group_destination_row_description">Choose which folder the group folder is created in. Opens a folder list.</string>
     <string name="similarity_group_confirm_badge">No longer shown as similar · Nothing is deleted</string>
     <string name="similarity_group_access_title">Allow folder access?</string>
     <string name="similarity_group_access_message">One-time access to “%1$s” — future moves need no system prompt.</string>

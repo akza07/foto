@@ -31,17 +31,20 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.outlined.Workspaces
@@ -86,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
+import fool.akza.foto.data.canonicalDirPath
 import fool.akza.foto.data.similarity.GroupFolders
 import fool.akza.foto.data.similarity.GroupedSection
 import fool.akza.foto.data.similarity.SimilarityGroup
@@ -147,13 +151,15 @@ internal fun SimilarityScreen(
     onOpen: (List<MediaItem>, Int) -> Unit,
     onKeepBest: (SimilarityGroup) -> Unit,
     /**
-     * Moves the group into a new folder the user named in the dialog. The name
-     * is never defaulted here — [onRequestGroupFolderName] prefilled the field
-     * and the user confirmed or edited it.
+     * Moves the group into a new folder the user named in the dialog, inside
+     * the destination the user picked ("" = beside the group's best photo).
+     * Both are the user's choices, never defaulted here.
      */
-    onGroupFolder: (SimilarityGroup, String) -> Unit,
+    onGroupFolder: (SimilarityGroup, String, String) -> Unit,
     /** The default "<prefix>-N" name for the move dialog, computed off-screen. */
     onRequestGroupFolderName: suspend (SimilarityGroup) -> String,
+    /** The remembered destination directory ("" = beside the best photo). */
+    destinationDirPath: String = "",
     onAddToGroup: (SimilarityGroup, GroupedSection) -> Unit,
     onNotSimilar: (SimilarityGroup) -> Unit,
     onOpenSettings: () -> Unit,
@@ -192,6 +198,22 @@ internal fun SimilarityScreen(
     val algorithm = settings.similarityAlgorithm
     val sensitivity = settings.similaritySensitivity
     val indexingEnabled = settings.similarityIndexing
+
+    // The destination picker's choices: every directory the loaded library
+    // actually uses, derived from the same items the Albums view groups — an
+    // in-app list, not a system picker, so it opens instantly and styles like
+    // the rest of the app. Counted so a folder of 2 vacation photos is not
+    // mistaken for the camera roll.
+    val directoryOptions = remember(items) {
+        items.asSequence()
+            .mapNotNull { it.canonicalDirPath()?.trim('/') }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .map { (dir, count) -> DirectoryOption(dirPath = dir, photoCount = count) }
+            .sortedBy { it.dirPath.lowercase() }
+            .toList()
+    }
 
     // The default name needs a folder scan (highest existing N), so it is
     // requested off-screen the moment the dialog target is set. A failed scan
@@ -387,10 +409,12 @@ internal fun SimilarityScreen(
         GroupFolderNameDialog(
             count = group.size,
             defaultName = defaultName,
+            initialDestination = destinationDirPath,
+            directories = directoryOptions,
             badge = stringResource(R.string.similarity_group_confirm_badge),
-            onConfirm = { name ->
+            onConfirm = { name, destination ->
                 groupTarget = null
-                onGroupFolder(group, name)
+                onGroupFolder(group, name, destination)
             },
             onDismiss = { groupTarget = null },
         )
@@ -533,12 +557,16 @@ private fun SimilarityGroup.touches(hidden: Set<Uri>): Boolean {
     return groupedSections.any { section -> section.items.any { it.uri in hidden } }
 }
 
+/** One selectable destination in the in-app folder picker. */
+private data class DirectoryOption(val dirPath: String, val photoCount: Int)
+
 /**
  * The gate before a folder move. The marker file makes the directory's *name*
- * irrelevant to grouping, so the name is the one thing worth asking for: the
- * field arrives prefilled with the default "<prefix>-N" (next free number) and
- * fully selected, so accepting costs a tap and replacing it costs one
- * keystroke. Refused names are the prefix setting's rules — blank, hidden, or
+ * irrelevant to grouping, so the name and the destination are the two things
+ * worth asking for: the name field arrives prefilled with the default
+ * "<prefix>-N" (next free number) and fully selected, and the destination row
+ * shows the remembered folder (or "beside the group's photos" until one is
+ * picked). Refused names are the prefix setting's rules — blank, hidden, or
  * carrying a separator — enforced here rather than at the provider, where the
  * failure mode is a mysteriously renamed folder.
  */
@@ -546,22 +574,28 @@ private fun SimilarityGroup.touches(hidden: Set<Uri>): Boolean {
 private fun GroupFolderNameDialog(
     count: Int,
     defaultName: String,
+    initialDestination: String,
+    directories: List<DirectoryOption>,
     badge: String,
-    onConfirm: (String) -> Unit,
+    onConfirm: (name: String, destination: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var value by remember {
         mutableStateOf(TextFieldValue(defaultName, selection = TextRange(0, defaultName.length)))
     }
     var error by remember { mutableStateOf<GroupFolders.PrefixError?>(null) }
+    var destination by remember { mutableStateOf(initialDestination) }
+    var showPicker by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val pickDescription =
+        stringResource(R.string.similarity_group_destination_row_description)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     fun submit() {
         val name = value.text.trim()
         val reason = GroupFolders.validate(name)
         error = reason
-        if (reason == null) onConfirm(name)
+        if (reason == null) onConfirm(name, destination)
     }
 
     AnimatedDialog(onDismiss = onDismiss) {
@@ -610,6 +644,57 @@ private fun GroupFolderNameDialog(
                 )
 
                 Spacer(Modifier.height(16.dp))
+                // Destination: a group can span several source directories, so
+                // "beside the best photo" is an unpredictable place. The row
+                // shows where the folder will land and opens the in-app picker;
+                // the choice is remembered for the next move.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AmoledBlack)
+                        .border(1.dp, Border, RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button) { showPicker = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .semantics {
+                            contentDescription = pickDescription
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FolderOpen,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.similarity_group_destination_label),
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        Text(
+                            text = if (destination.isBlank()) {
+                                stringResource(R.string.similarity_group_destination_beside)
+                            } else {
+                                destination
+                            },
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -690,6 +775,144 @@ private fun GroupFolderNameDialog(
                     )
                 }
             }
+        }
+    }
+
+    if (showPicker) {
+        DirectoryPickerDialog(
+            directories = directories,
+            selected = destination,
+            onPick = {
+                destination = it
+                showPicker = false
+            },
+            onDismiss = { showPicker = false },
+        )
+    }
+}
+
+/**
+ * The in-app destination picker: the library's own directories, listed with
+ * their photo counts. No system picker is involved — the list is derived from
+ * the loaded items, opens instantly, and styles like every other dialog.
+ * "Beside the group's photos" (the legacy placement) stays selectable so the
+ * remembered destination can always be undone.
+ */
+@Composable
+private fun DirectoryPickerDialog(
+    directories: List<DirectoryOption>,
+    selected: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AnimatedDialog(onDismiss = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = ThemeSurface,
+            border = BorderStroke(1.dp, ControlBorder),
+            shadowElevation = 0.dp,
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Text(
+                    text = stringResource(R.string.similarity_group_destination_pick_title),
+                    color = TextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                ) {
+                    item(key = "beside") {
+                        DestinationRow(
+                            title = stringResource(R.string.similarity_group_destination_beside),
+                            subtitle = stringResource(R.string.similarity_group_destination_beside_hint),
+                            photoCount = 0,
+                            isSelected = selected.isBlank(),
+                            onClick = { onPick("") },
+                        )
+                    }
+                    items(
+                        items = directories,
+                        key = { it.dirPath },
+                    ) { option ->
+                        DestinationRow(
+                            title = option.dirPath.substringAfterLast('/'),
+                            subtitle = option.dirPath,
+                            photoCount = option.photoCount,
+                            isSelected = option.dirPath == selected,
+                            onClick = { onPick(option.dirPath) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One destination row: folder name, full path, photo count, selected check. */
+@Composable
+private fun DestinationRow(
+    title: String,
+    subtitle: String,
+    photoCount: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = subtitle,
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (photoCount > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = " · " + pluralStringResource(
+                            R.plurals.similarity_photo_count,
+                            photoCount,
+                            photoCount,
+                        ),
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (isSelected) {
+            Spacer(Modifier.width(10.dp))
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = TextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

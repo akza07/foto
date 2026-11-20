@@ -65,10 +65,16 @@ data class AppSettings(
     val similarityIndexing: Boolean = true,
     /**
      * Folder prefix that grouped similar photos are moved into ("<prefix>-N").
-     * The similarity pipeline ignores every directory whose name starts with
-     * it, so grouped photos stay in the gallery but never appear as similar.
+     * Naming only: the grouping mechanism is the marker file inside the created
+     * folder, so the prefix never filters anything.
      */
     val similarityGroupFolderPrefix: String = GroupFolders.DefaultPrefix,
+    /**
+     * Canonical directory path the group folder is created in ("" = beside the
+     * group's best photo, the legacy default). Remembered across moves so a
+     * group spanning several directories lands somewhere predictable.
+     */
+    val similarityGroupDestination: String = "",
 )
 
 object SettingsRepository {
@@ -91,6 +97,7 @@ object SettingsRepository {
     private const val KEY_SIMILARITY_SENSITIVITY = "similarity_sensitivity"
     private const val KEY_SIMILARITY_INDEXING = "similarity_indexing"
     private const val KEY_SIMILARITY_GROUP_PREFIX = "similarity_group_prefix"
+    private const val KEY_SIMILARITY_GROUP_DESTINATION = "similarity_group_destination"
     private const val KEY_GROUP_TREE_URIS = "group_tree_uris"
 
     private val _settings = MutableStateFlow(AppSettings())
@@ -142,6 +149,10 @@ object SettingsRepository {
             similarityGroupFolderPrefix = prefs.getString(KEY_SIMILARITY_GROUP_PREFIX, null)
                 ?.trim()
                 ?.takeIf { GroupFolders.validate(it) == null } ?: GroupFolders.DefaultPrefix,
+            similarityGroupDestination = prefs.getString(KEY_SIMILARITY_GROUP_DESTINATION, null)
+                ?.trim()
+                ?.trim('/')
+                .orEmpty(),
         )
     }
 
@@ -237,6 +248,20 @@ object SettingsRepository {
             it.copy(similarityGroupFolderPrefix = prefix)
         }
         return true
+    }
+
+    /**
+     * Remembers the folder new similarity groups are created in. An empty
+     * value restores the legacy "beside the group's photos" placement. The
+     * path is stored as the canonical, slash-trimmed form so a stale trailing
+     * slash can never fork it into a second destination.
+     */
+    fun setSimilarityGroupDestination(value: String) {
+        val dir = value.trim().trim('/')
+        if (dir == _settings.value.similarityGroupDestination) return
+        setString(KEY_SIMILARITY_GROUP_DESTINATION, dir) {
+            it.copy(similarityGroupDestination = dir)
+        }
     }
 
     fun addTreeUri(uri: String) {

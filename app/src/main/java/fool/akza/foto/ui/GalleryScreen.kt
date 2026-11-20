@@ -282,6 +282,8 @@ private data class PendingRename(
 private data class PendingGroupMove(
     val items: List<MediaItem>,
     val folderName: String,
+    /** Chosen destination ("" = beside the best photo); carried through consent retries. */
+    val destination: String? = null,
     val afterConsent: Boolean = false,
     /** SAF grant covering the folder, when the move can run without system consent. */
     val treeGrant: Uri? = null,
@@ -1250,6 +1252,7 @@ fun GalleryScreen(
     suspend fun performGroupMove(
         items: List<MediaItem>,
         folderName: String,
+        destination: String? = null,
         afterConsent: Boolean = false,
         treeGrant: Uri? = null,
     ) {
@@ -1262,6 +1265,7 @@ fun GalleryScreen(
                 context = context,
                 items = items,
                 folderName = folderName,
+                destinationDirPath = destination?.takeIf { it.isNotBlank() },
                 treeGrant = treeGrant,
                 onProgress = { done -> busyDone = done },
             )
@@ -1315,7 +1319,11 @@ fun GalleryScreen(
             } else {
                 // Retry only what was refused, into the folder the first round
                 // already moved part of the group into.
-                pendingGroupMove = PendingGroupMove(items = result.failed, folderName = folderName)
+                pendingGroupMove = PendingGroupMove(
+                    items = result.failed,
+                    folderName = folderName,
+                    destination = destination,
+                )
                 consentLauncher.launch(
                     androidx.activity.result.IntentSenderRequest.Builder(consent).build(),
                 )
@@ -1430,7 +1438,12 @@ fun GalleryScreen(
         pending?.let {
             val granted = uri
             scope.launch {
-                performGroupMove(it.items, it.folderName, treeGrant = granted)
+                performGroupMove(
+                    it.items,
+                    it.folderName,
+                    destination = it.destination,
+                    treeGrant = granted,
+                )
             }
         }
     }
@@ -1455,15 +1468,28 @@ fun GalleryScreen(
         return null
     }
 
-    suspend fun groupIntoFolder(group: SimilarityGroup, folderName: String) {
-        val grant = coveringGroupGrant(group.best.canonicalDirPath())
+    // The destination is the user's remembered choice ("" = beside the best
+    // photo); the folder is created inside it and the choice persists for the
+    // next group, so where a group lands stops being a surprise.
+    suspend fun groupIntoFolder(group: SimilarityGroup, folderName: String, destination: String) {
+        val grantDir = destination.ifBlank { group.best.canonicalDirPath() }
+        val grant = coveringGroupGrant(grantDir)
         if (grant != null) {
-            performGroupMove(group.items, folderName, treeGrant = grant)
+            performGroupMove(
+                group.items,
+                folderName,
+                destination = destination,
+                treeGrant = grant,
+            )
         } else {
-            // No grant covers this folder yet: offer one-time access. Granting
+            // No grant covers the folder yet: offer one-time access. Granting
             // makes every future move in this folder prompt-free; "not now"
             // falls back to the MediaStore route and its system consent.
-            pendingGroupAccess = PendingGroupMove(items = group.items, folderName = folderName)
+            pendingGroupAccess = PendingGroupMove(
+                items = group.items,
+                folderName = folderName,
+                destination = destination,
+            )
         }
     }
 
@@ -1472,7 +1498,13 @@ fun GalleryScreen(
     // cancel the coroutine mid-move.
     LaunchedEffect(groupMoveAfterConsent) {
         val request = groupMoveAfterConsent ?: return@LaunchedEffect
-        performGroupMove(request.items, request.folderName, afterConsent = true, treeGrant = null)
+        performGroupMove(
+            request.items,
+            request.folderName,
+            destination = request.destination,
+            afterConsent = true,
+            treeGrant = null,
+        )
         groupMoveAfterConsent = null
     }
 
@@ -1645,12 +1677,14 @@ fun GalleryScreen(
         GroupFolders.folderName(prefix, number)
     }
 
-    // Grouping moves files into the folder the user named in the dialog; the
-    // prefilled default came from [defaultGroupFolderName]. The card hides
-    // with the confirm and the modal busy overlay carries the wait.
-    val groupFolderOf: (SimilarityGroup, String) -> Unit = { group, folderName ->
+    // Grouping moves files into the folder the user named, inside the
+    // destination they picked; the prefilled name came from
+    // [defaultGroupFolderName]. The destination is remembered on confirm so
+    // the next group starts where this one landed.
+    val groupFolderOf: (SimilarityGroup, String, String) -> Unit = { group, folderName, destination ->
         hideSimilarityCards(group.items)
-        scope.launch { groupIntoFolder(group, folderName) }
+        SettingsRepository.setSimilarityGroupDestination(destination)
+        scope.launch { groupIntoFolder(group, folderName, destination) }
     }
 
     // Growing a group: the covering grant, when there is one, keeps the move
@@ -2000,6 +2034,7 @@ fun GalleryScreen(
                 onKeepBest = keepBestOfGroup,
                 onGroupFolder = groupFolderOf,
                 onRequestGroupFolderName = defaultGroupFolderName,
+                destinationDirPath = appSettings.similarityGroupDestination,
                 onAddToGroup = addToGroupOf,
                 onNotSimilar = markGroupNotSimilar,
                 onOpenSettings = {
