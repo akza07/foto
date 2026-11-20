@@ -8,6 +8,7 @@ import fool.akza.foto.data.MediaRepository
 import fool.akza.foto.data.SettingsRepository
 import fool.akza.foto.data.canonicalDirPath
 import fool.akza.foto.data.canonicalPath
+import fool.akza.foto.data.sortTimestampMs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +66,25 @@ data class SimilarityGroup(
 
     /** New photos in the card — the existing group's members are in the sections. */
     val size: Int get() = items.size
+
+    /**
+     * Identity of this card in the list, stable for as long as the card's
+     * contents are.
+     *
+     * A merge proposal is the folder it would grow, which outlives every photo
+     * in it. A cleanup card has no such folder, so it is keyed by its
+     * lowest-sorting member URI — deliberately *not* by [best]: the best copy is
+     * chosen by quality score, which is a function of bytes and sharpness, so
+     * editing any member can re-rank it and hand the card a new identity. The
+     * list would then treat an unchanged card as a brand-new one and animate it
+     * in as if it had just appeared.
+     *
+     * O(n) over one card's members, which is a handful of photos.
+     */
+    val stableKey: String
+        get() = groupedSections.firstOrNull()?.dirPath
+            ?: items.minOfOrNull { it.uri.toString() }
+            ?: ""
 }
 
 /** Everything the similarity screen renders in one immutable value. */
@@ -327,6 +347,12 @@ object SimilarityIndex {
                 height = signature.height,
                 bytes = signature.bytes,
                 sharpness = signature.sharpness,
+                // The card list's ordering anchor: capture time, exactly as the
+                // gallery sorts it, so cards are ordered by something that never
+                // changes while the user works through them. See
+                // [SimilarityCandidate.sortMillis] for why size and quality were
+                // the wrong anchors.
+                sortMillis = item.sortTimestampMs(),
             )
         }
 

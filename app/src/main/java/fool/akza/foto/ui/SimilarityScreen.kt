@@ -354,12 +354,11 @@ internal fun SimilarityScreen(
                     // user should never watch a card they just dealt with.
                     items = loaded.groups.filterNot { it.touches(hiddenUris) },
                     // Stable identity: the card's target folders outlive the new
-                    // photos (an add rewrites the list), so the first section's
-                    // directory is the better key when there is one.
-                    key = { _, group ->
-                        group.groupedSections.firstOrNull()?.dirPath
-                            ?: group.items.first().uri.toString()
-                    },
+                    // photos (an add rewrites the list), and for a card without
+                    // folders the lowest-sorting member URI keeps the identity
+                    // through a quality re-rank of the best copy — see
+                    // [SimilarityGroup.stableKey].
+                    key = { _, group -> group.stableKey },
                 ) { index, group ->
                     if (group.groupedSections.isEmpty()) {
                         SimilarityGroupCard(

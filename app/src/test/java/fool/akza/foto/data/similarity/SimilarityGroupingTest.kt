@@ -22,6 +22,7 @@ class SimilarityGroupingTest {
         height: Int = 3000,
         bytes: Long = 4_000_000,
         sharpness: Double = 500.0,
+        sortMillis: Long = 0L,
     ) = SimilarityCandidate(
         uri = uri,
         hash = hash,
@@ -29,6 +30,7 @@ class SimilarityGroupingTest {
         height = height,
         bytes = bytes,
         sharpness = sharpness,
+        sortMillis = sortMillis,
     )
 
     @Test
@@ -142,7 +144,9 @@ class SimilarityGroupingTest {
     }
 
     @Test
-    fun `groups are ordered largest first`() {
+    fun `undated groups fall back to largest first`() {
+        // Photos with no capture date (or the JVM tests) still need a
+        // deterministic order, so size is the fallback anchor.
         val three = listOf(
             candidate("a1", 0L), candidate("a2", 0L), candidate("a3", 0L),
         )
@@ -152,6 +156,72 @@ class SimilarityGroupingTest {
         assertEquals(2, result.groups.size)
         assertEquals(3, result.groups[0].members.size)
         assertEquals(2, result.groups[1].members.size)
+    }
+
+    @Test
+    fun `cards are ordered newest capture first, not by size`() {
+        // A small recent cluster outranks a large old one: capture time is the
+        // ordering anchor precisely because it does not change as the user
+        // cleans up, unlike cluster size.
+        val oldBig = listOf(
+            candidate("old1", 0L, sortMillis = 1_000L),
+            candidate("old2", 1L, sortMillis = 1_100L),
+            candidate("old3", 2L, sortMillis = 1_200L),
+        )
+        val newSmall = listOf(
+            candidate("new1", -1L, sortMillis = 9_000L),
+            candidate("new2", -2L, sortMillis = 9_100L),
+        )
+        val result = SimilarityGrouping.group(oldBig + newSmall, maxDistance = 4)
+        assertEquals(listOf("new1", "old1"), result.groups.map { it.best.uri })
+    }
+
+    @Test
+    fun `acting on one card does not reorder the others`() {
+        // The bug this anchors: the similarity list used to sort by cluster
+        // size, so trashing a duplicate in one card moved that card across the
+        // size tiers and shifted every card below it — the list "reshuffled"
+        // mid-cleanup. Three disjoint clusters, size-descending on capture date
+        // so the sizes are the opposite of the desired order.
+        fun library() = listOf(
+            candidate("a1", 0L, sortMillis = 3_000L), candidate("a2", 1L, sortMillis = 3_100L),
+            candidate("a3", 2L, sortMillis = 3_200L), candidate("a4", 3L, sortMillis = 3_300L),
+            candidate("a5", 4L, sortMillis = 3_400L),
+            candidate("b1", 0xFFL shl 48, sortMillis = 2_000L),
+            candidate("b2", (0xFFL shl 48) + 1L, sortMillis = 2_100L),
+            candidate("c1", 0xFFL shl 40, sortMillis = 1_000L),
+            candidate("c2", (0xFFL shl 40) + 1L, sortMillis = 1_100L),
+        )
+
+        val before = SimilarityGrouping.group(library(), maxDistance = 2)
+        assertEquals(listOf("a1", "b1", "c1"), before.groups.map { it.best.uri })
+
+        // "A" shrinks from five members to two: the card itself may move, but
+        // the two cards the user did not touch must keep their positions.
+        val after = SimilarityGrouping.group(
+            library().filterNot { it.uri in setOf("a3", "a4", "a5") },
+            maxDistance = 2,
+        )
+        assertEquals(listOf("a1", "b1", "c1"), after.groups.map { it.best.uri })
+    }
+
+    @Test
+    fun `editing a photo does not move its card`() {
+        // Quality is a function of bytes/size/sharpness, so an edit re-ranks the
+        // card's best copy. Ordering must survive that: only the capture date is
+        // an anchor.
+        val photos = listOf(
+            candidate("a1", 0L, sortMillis = 5_000L),
+            candidate("a2", 1L, sortMillis = 5_100L),
+            candidate("b1", 0xFFL shl 48, sortMillis = 4_000L),
+            candidate("b2", (0xFFL shl 48) + 1L, sortMillis = 4_100L),
+        )
+        val before = SimilarityGrouping.group(photos, maxDistance = 2)
+        val edited = photos.map {
+            if (it.uri == "b1") it.copy(width = 12_000, height = 9_000, bytes = 30_000_000) else it
+        }
+        val after = SimilarityGrouping.group(edited, maxDistance = 2)
+        assertEquals(before.groups.map { it.best.uri }, after.groups.map { it.best.uri })
     }
 
     @Test

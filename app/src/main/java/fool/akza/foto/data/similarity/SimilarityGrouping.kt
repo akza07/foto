@@ -12,6 +12,17 @@ internal data class SimilarityCandidate(
     val height: Int = 0,
     val bytes: Long = 0L,
     val sharpness: Double = 0.0,
+    /**
+     * Capture time in epoch milliseconds (``dateTaken`` with `dateAdded` as the
+     * fallback — the same timestamp the gallery sorts by).
+     *
+     * This is the card list's ordering anchor, and it is here because it is the
+     * only *immutable* property a photo has. Size and quality score both change
+     * as the user works through the list (a duplicate is trashed, a copy is
+     * edited), so ordering by them made every other card jump when one card
+     * changed. A photo's capture date does not move, so the list stays put.
+     */
+    val sortMillis: Long = 0L,
 ) {
     val qualityScore: Double
         get() = PerceptualHash.qualityScore(width, height, bytes, sharpness)
@@ -39,6 +50,7 @@ internal data class CandidateGroup(
 
 /** Outcome of a grouping pass. [truncated] means the comparison budget ran out. */
 internal data class GroupingResult(
+    /** Cards in display order: newest capture first, then larger clusters first. */
     val groups: List<CandidateGroup>,
     val truncated: Boolean = false,
 )
@@ -194,9 +206,26 @@ internal object SimilarityGrouping {
                 val closest = members.drop(1).minOf { PerceptualHash.hamming(best.hash, it.hash) }
                 CandidateGroup(members = members, matchDistance = closest)
             }
+            // Newest cluster first, anchored on the copy worth keeping — never on
+            // the cluster's size or its members' quality.
+            //
+            // The old order was size-first with the best copy's quality score as
+            // the tiebreaker, and it made the whole list reshuffle mid-cleanup:
+            // acting on one card changes that card's size (a duplicate leaves, a
+            // cluster splits), which moves it across the size tiers and shifts
+            // every card below it. Quality is no better — it is a function of
+            // bytes and sharpness, so editing one photo re-ranked its card among
+            // the (very common) equal-size tiers. Both anchors are mutable user
+            // data; a capture date is not.
+            //
+            // Tiebreaks stay deterministic for the undated case (items with no
+            // DATE_TAKEN and no DATE_ADDED, and the JVM tests): larger clusters
+            // first, then the best copy's identity. Two cards can never share the
+            // same anchor timestamp in practice, because each anchor is a distinct
+            // photo, so the mutable tiebreaks effectively never fire.
             .sortedWith(
-                compareByDescending<CandidateGroup> { it.members.size }
-                    .thenByDescending { it.best.qualityScore }
+                compareByDescending<CandidateGroup> { it.best.sortMillis }
+                    .thenByDescending { it.members.size }
                     .thenBy { it.best.uri },
             )
 
