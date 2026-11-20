@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 
 data class GalleryContent(
     val folders: List<MediaFolder>,
@@ -149,6 +150,21 @@ object MediaRepository {
         MediaStore.Files.FileColumns.DATE_MODIFIED,
         MediaStore.Files.FileColumns.SIZE,
     )
+
+    /**
+     * Process-level memo of persisted SAF tree URIs to their MediaStore-relative
+     * path (e.g. "content://.../tree/primary%3ADCIM" → "DCIM/").
+     *
+     * SAF grants change only through user action (a re-pick, a revoke, or the
+     * system dropping a stale grant), and the platform restarts the process on
+     * app update or low-memory kill, so a value cached here is valid for the
+     * life of the process — staleness can only arise across a restart, which
+     * clears the map. Failed lookups are deliberately NOT cached: they almost
+     * always mean a malformed or not-yet-persisted grant string that can become
+     * valid later in the same process, and `ConcurrentHashMap` forbids null
+     * values anyway, so only definitive (non-null) resolutions are stored.
+     */
+    private val treeRelativePathCache = ConcurrentHashMap<String, String>()
 
     suspend fun load(
         context: Context,
@@ -402,8 +418,13 @@ object MediaRepository {
     /**
      * Resolves a persisted SAF tree URI to a MediaStore relative path (e.g. "DCIM/").
      * Returns null if it can't be resolved.
+     *
+     * Memoized per process (see [treeRelativePathCache]): the resolution is a
+     * pure parse of the tree document id, so every caller that otherwise runs
+     * this per tree, per grant, or per group-add tap now shares one result.
      */
     internal fun treeUriToRelativePath(context: Context, treeUri: String): String? {
+        treeRelativePathCache[treeUri]?.let { return it }
         return try {
             val uri = Uri.parse(treeUri)
             val docId = DocumentsContract.getTreeDocumentId(uri)
@@ -411,6 +432,7 @@ object MediaRepository {
             val subPath = docId.substringAfter(":", "")
             val raw = subPath.trim('/')
             val relative = if (raw.isEmpty()) "" else raw + "/"
+            treeRelativePathCache[treeUri] = relative
             relative
         } catch (e: Exception) {
             null
@@ -766,6 +788,7 @@ object MediaRepository {
             val destDir = rootDocumentOf(context, destTreeUri) ?: return@withContext 0
             var copied = 0
             var processed = 0
+            val throttle = ProgressThrottle { onProgress(it) }
             for (item in items) {
                 try {
                     if (createAndCopy(context, item, destDir)) copied++
@@ -774,7 +797,8 @@ object MediaRepository {
                 } finally {
                     // Counted even when the copy failed: the caller's bar is
                     // about items left to work through, not items that worked.
-                    onProgress(++processed)
+                    // Throttled so the bar recomposes on a cadence, not per file.
+                    throttle.report(++processed, isFinal = processed == items.size)
                 }
             }
             copied
@@ -801,6 +825,7 @@ object MediaRepository {
             var moved = 0
             var copiedOnly = 0
             var processed = 0
+            val throttle = ProgressThrottle { onProgress(it) }
             for (item in items) {
                 try {
                     if (createAndCopy(context, item, destDir)) {
@@ -809,7 +834,7 @@ object MediaRepository {
                 } catch (e: Exception) {
                     AppLog.w("move failed for ${item.uri}", e)
                 } finally {
-                    onProgress(++processed)
+                    throttle.report(++processed, isFinal = processed == items.size)
                 }
             }
             MoveResult(moved, copiedOnly)
@@ -962,12 +987,20 @@ object MediaRepository {
             return grantRelPath.isBlank() || dir.startsWith(grantRelPath.trim('/'), ignoreCase = true)
         }
 
+        // The tree document id and its volume split depend only on the grant,
+        // not on the item; hoisting them keeps grantParentDoc to the per-item
+        // directory lookup only. (The relative path is separately cached in
+        // [treeUriToRelativePath].)
+        val grantTreeDocId = treeGrant?.let {
+            runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull()
+        }
+        val grantVolume = grantTreeDocId?.substringBefore(":", "")
+
         /** The parent document under the grant for an item's own directory. */
         fun grantParentDoc(item: MediaItem): Uri? = runCatching {
-            val treeDocId = DocumentsContract.getTreeDocumentId(treeGrant)
-            val volume = treeDocId.substringBefore(":", "")
+            val treeDocId = grantTreeDocId ?: return@runCatching null
             val dir = item.canonicalDirPath()?.trim('/') ?: return@runCatching null
-            val docId = if (volume.isEmpty()) treeDocId else "$volume:$dir"
+            val docId = if (grantVolume.isNullOrEmpty()) treeDocId else "$grantVolume:$dir"
             DocumentsContract.buildDocumentUriUsingTree(treeGrant, docId)
         }.getOrNull()
 
@@ -1026,6 +1059,7 @@ object MediaRepository {
         }
 
         var processed = 0
+        val throttle = ProgressThrottle { onProgress(it) }
         for (item in items) {
             try {
                 if (dest != null) {
@@ -1094,8 +1128,9 @@ object MediaRepository {
                 }
             } finally {
                 // Reported even for a consent-blocked or failed item: the
-                // caller's bar tracks items left to work through.
-                onProgress(++processed)
+                // caller's bar tracks items left to work through. Throttled so
+                // the bar recomposes on a cadence, not once per moved file.
+                throttle.report(++processed, isFinal = processed == items.size)
             }
         }
 
@@ -1280,6 +1315,7 @@ object MediaRepository {
         }
 
         var processed = 0
+        val throttle = ProgressThrottle { onProgress(it) }
         for (item in items) {
             try {
                 if (item.safTreeUri != null) {
@@ -1337,7 +1373,7 @@ object MediaRepository {
                     }
                 }
             } finally {
-                onProgress(++processed)
+                throttle.report(++processed, isFinal = processed == items.size)
             }
         }
 
@@ -2015,3 +2051,33 @@ object MediaRepository {
  */
 internal fun MediaItem.isExcluded(uris: Set<Uri>, paths: Set<String>): Boolean =
     uri in uris || (canonicalPath()?.let { it in paths } == true)
+
+/**
+ * Throttles a per-item progress callback so a batch move/copy emits on a steady
+ * cadence instead of once per file.
+ *
+ * The grouping UI feeds every progress value straight into Compose snapshot
+ * state, so an emission per moved file turns a large batch into a recomposition
+ * storm (and a churny progress bar). This gate forwards at most one value per
+ * [minIntervalMs], but the final value always passes through — the caller's bar
+ * can therefore never stall one short of completion, even when the last item
+ * lands inside the throttle window.
+ *
+ * Deliberately not thread-safe: every caller runs its loop on a single IO
+ * coroutine, so a plain Long timestamp is enough and there is no lock to pay
+ * for on the hot path.
+ */
+private class ProgressThrottle(
+    private val minIntervalMs: Long = 80L,
+    private val emit: (Int) -> Unit,
+) {
+    private var lastEmitAt = 0L
+
+    fun report(value: Int, isFinal: Boolean) {
+        val now = System.currentTimeMillis()
+        if (isFinal || now - lastEmitAt >= minIntervalMs) {
+            lastEmitAt = now
+            emit(value)
+        }
+    }
+}

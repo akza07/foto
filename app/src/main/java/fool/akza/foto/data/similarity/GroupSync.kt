@@ -19,6 +19,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Manual + hook-triggered reconciliation of the file-backed grouping state
@@ -129,11 +130,20 @@ object GroupSync {
         val cachedMarked = SimilarityStore.markedDirs(context)
 
         val done = AtomicInteger(0)
+        // The Settings row stores each value in Compose snapshot state, and a
+        // SAF directory listing can finish in well under a frame, so an
+        // emission per directory would recompose the row per directory. Emit on
+        // a steady cadence instead; the final value always passes through so
+        // the row never stalls below the true total.
+        val throttle = ProgressThrottle { onProgress(it) }
         val walks = ArrayList<TreeWalk>(trees.size)
         for (tree in trees) {
-            val walk = walkTree(context, tree, acc) { onProgress(done.incrementAndGet()) }
+            val walk = walkTree(context, tree, acc) {
+                throttle.report(done.incrementAndGet(), isFinal = false)
+            }
             if (walk != null) walks += walk
         }
+        throttle.report(done.get(), isFinal = true)
         acc.treesWalked = walks.size
         if (walks.isEmpty()) return
 
@@ -694,5 +704,33 @@ object GroupSync {
             treesWalked = treesWalked,
             failures = failures.get(),
         )
+    }
+}
+
+/**
+ * Throttles the per-directory progress callback of a sync pass.
+ *
+ * The Settings row stores every value in Compose snapshot state, and a SAF
+ * directory listing can finish in well under a frame, so an emission per
+ * directory would recompose the row per directory. This gate forwards at most
+ * one value per [minIntervalMs] and always forwards the final value, so the
+ * row never stalls below the true total.
+ *
+ * Directory listings run on parallel reader coroutines, so the timestamp is an
+ * [AtomicLong] — a plain Long would work in practice, but torn reads on 32-bit
+ * devices are not worth saving an atomic op on a path this cold.
+ */
+private class ProgressThrottle(
+    private val minIntervalMs: Long = 80L,
+    private val emit: (Int) -> Unit,
+) {
+    private val lastEmitAt = AtomicLong(0L)
+
+    fun report(value: Int, isFinal: Boolean) {
+        val now = System.currentTimeMillis()
+        if (isFinal || now - lastEmitAt.get() >= minIntervalMs) {
+            lastEmitAt.set(now)
+            emit(value)
+        }
     }
 }
