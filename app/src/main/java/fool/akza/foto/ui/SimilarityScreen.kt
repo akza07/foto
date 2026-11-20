@@ -37,8 +37,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -296,7 +298,7 @@ internal fun SimilarityScreen(
                 settings.similarityGroupFolderPrefix,
             ),
             badge = stringResource(R.string.similarity_group_confirm_badge),
-            confirmLabel = stringResource(R.string.similarity_action_group_folder),
+            confirmLabel = stringResource(R.string.similarity_group_confirm_action),
             destructive = false,
             onConfirm = {
                 groupTarget = null
@@ -339,7 +341,10 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: Boo
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
+                    // Groups of similar photos, not copies: the headline is
+                    // about the groups the scan found, and its main action files
+                    // them into folders.
+                    imageVector = Icons.Outlined.Workspaces,
                     contentDescription = null,
                     tint = TextPrimary,
                     modifier = Modifier.size(24.dp),
@@ -429,7 +434,9 @@ private fun SimilarityGroupCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
+                    // Copies filed into a folder: "Group N" is the unit the
+                    // group-folder action moves as a whole.
+                    imageVector = Icons.Outlined.FolderCopy,
                     contentDescription = null,
                     tint = TextMuted,
                     modifier = Modifier.size(18.dp),
@@ -855,7 +862,10 @@ internal fun SimilarityTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.ContentCopy,
+                    // Matches the summary card's groups glyph: the tile counts
+                    // groups, and its blurred backdrop is only a hint that
+                    // duplicates exist.
+                    imageVector = Icons.Outlined.Workspaces,
                     contentDescription = null,
                     tint = TextPrimary,
                     modifier = Modifier.size(26.dp),

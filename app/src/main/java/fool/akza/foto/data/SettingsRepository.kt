@@ -65,8 +65,8 @@ data class AppSettings(
     val similarityIndexing: Boolean = true,
     /**
      * Folder prefix that grouped similar photos are moved into ("<prefix>-N").
-     * The library ignores every directory whose name starts with it, so grouped
-     * photos are hidden from the gallery while staying on disk.
+     * The similarity pipeline ignores every directory whose name starts with
+     * it, so grouped photos stay in the gallery but never appear as similar.
      */
     val similarityGroupFolderPrefix: String = GroupFolders.DefaultPrefix,
 )
@@ -227,7 +227,7 @@ object SettingsRepository {
 
     /**
      * Persists the group-folder prefix. Refuses invalid names (see
-     * [GroupFolders.validate]) so a bad value can never reach the library
+     * [GroupFolders.validate]) so a bad value can never reach the similarity
      * filter; the caller reports the refusal instead of silently storing it.
      */
     fun setSimilarityGroupFolderPrefix(value: String): Boolean {

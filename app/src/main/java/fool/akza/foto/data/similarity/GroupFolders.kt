@@ -4,8 +4,9 @@ package fool.akza.foto.data.similarity
  * Naming for the duplicate-group folders: "<prefix>-N", e.g. "Group-1".
  *
  * The prefix is a setting ([fool.akza.foto.data.AppSettings.similarityGroupFolderPrefix]),
- * and the library ignores every directory whose name starts with it, so grouped
- * photos are stashed out of the gallery while staying on disk.
+ * and the similarity pipeline ignores every directory whose name starts with
+ * it, so grouped photos stop appearing as similar while staying visible in the
+ * gallery.
  */
 object GroupFolders {
 

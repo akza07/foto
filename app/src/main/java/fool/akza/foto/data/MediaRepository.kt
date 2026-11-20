@@ -173,14 +173,9 @@ object MediaRepository {
             if (noMediaFiltered.size != combined.size) {
                 AppLog.w("load: hid ${combined.size - noMediaFiltered.size} item(s) under .nomedia")
             }
-            // Grouped media lives in "<prefix>-N" folders on purpose; the library
-            // ignores them wherever the prefix filter is applied.
-            val raw = noMediaFiltered.filterNot {
-                isGroupedDir(it.canonicalDirPath(), settings.similarityGroupFolderPrefix)
-            }
-            val items = raw.filterNot { it.isExcluded(excludeUris, excludePaths) }
-            if (items.size != raw.size) {
-                AppLog.w("load: excluded ${raw.size - items.size} suppressed uri(s)")
+            val items = noMediaFiltered.filterNot { it.isExcluded(excludeUris, excludePaths) }
+            if (items.size != noMediaFiltered.size) {
+                AppLog.w("load: excluded ${noMediaFiltered.size - items.size} suppressed uri(s)")
             }
             buildFolders(
                 items,
@@ -199,7 +194,6 @@ object MediaRepository {
 
             val raw = queryMedia(context)
                 .filter { item -> passesFilters(item, settings, selectedPrefixes) }
-                .filterNot { isGroupedDir(it.canonicalDirPath(), settings.similarityGroupFolderPrefix) }
             val items = raw.filterNot { it.isExcluded(excludeUris, excludePaths) }
             if (items.size != raw.size) {
                 AppLog.w("load: excluded ${raw.size - items.size} suppressed uri(s)")
@@ -780,9 +774,10 @@ object MediaRepository {
 
     /**
      * Moves a whole duplicate group into a sibling directory named [folderName]
-     * under the best (first) item's parent. Grouped media is hidden from the
-     * gallery by the prefix filter in [load], so this is the "stash the
-     * duplicates away" action — nothing is deleted.
+     * under the best (first) item's parent. Grouped media stays in the gallery:
+     * the similarity pipeline skips every "<prefix>-N" directory, so this files
+     * the group away as a similar candidate — nothing is deleted, nothing is
+     * hidden.
      *
      * MediaStore rows relocate with a RELATIVE_PATH update (the platform moves
      * the row and the bytes); SAF items are copied into the created directory
@@ -965,8 +960,8 @@ object MediaRepository {
     /**
      * The next free "<prefix>-N" number under [best]'s parent: one more than the
      * highest existing sibling, 1 when none exist. Sibling names come from the
-     * provider rather than the filtered library, so folders already hidden by
-     * the group-prefix filter still count and numbering never collides.
+     * provider rather than the library, so every existing group folder counts
+     * toward the next number and numbering never collides.
      */
     suspend fun nextGroupFolderNumber(
         context: Context,

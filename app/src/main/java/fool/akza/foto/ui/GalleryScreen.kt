@@ -148,6 +148,7 @@ import fool.akza.foto.data.attention.attentionKey
 import fool.akza.foto.data.similarity.GroupFolders
 import fool.akza.foto.data.similarity.SimilarityGroup
 import fool.akza.foto.data.canonicalDirPath
+import fool.akza.foto.data.isGroupedDir
 import fool.akza.foto.data.similarity.SimilarityIndex
 import fool.akza.foto.data.similarity.SimilarityIndexer
 import fool.akza.foto.data.similarity.SimilarityStore
@@ -632,32 +633,46 @@ fun GalleryScreen(
 
     // Keep the similarity signatures in step with the library, for the same
     // reason and with the same incremental stamp check as the metadata index.
-    LaunchedEffect(allItems, similarityVersion, appSettings.similarityIndexing) {
+    // Grouped photos stay in the gallery but never enter the index: the
+    // "<prefix>-N" folders are filtered out here, so a grouped group stops
+    // existing as a similar candidate instead of vanishing from Photos/Albums.
+    LaunchedEffect(
+        allItems,
+        similarityVersion,
+        appSettings.similarityIndexing,
+        appSettings.similarityGroupFolderPrefix,
+    ) {
         if (!appSettings.similarityIndexing || allItems.isEmpty()) return@LaunchedEffect
+        val prefix = appSettings.similarityGroupFolderPrefix
+        val candidates = allItems.filterNot { isGroupedDir(it.canonicalDirPath(), prefix) }
         SimilarityIndexer.sync(
             context,
-            allItems,
+            candidates,
             complete = visibleContent?.provisional != true,
         )
     }
 
     // The albums tile. Grouping is cheap relative to hashing, but it still walks
     // the library, so it runs off a change in the index or in the settings — never
-    // on a recomposition.
+    // on a recomposition. Grouped photos are skipped with the same prefix filter
+    // the indexer applies, so the count mirrors exactly what the screen shows.
     LaunchedEffect(
         similarityVersion,
         similarityGeneration,
         appSettings.similarityAlgorithm,
         appSettings.similaritySensitivity,
         appSettings.similarityIndexing,
+        appSettings.similarityGroupFolderPrefix,
         allItems,
     ) {
         similarityTile = if (!appSettings.similarityIndexing) {
             SimilarityTileState(groupCount = 0, disabled = true)
         } else {
+            val prefix = appSettings.similarityGroupFolderPrefix
+            val candidates = allItems.filterNot { isGroupedDir(it.canonicalDirPath(), prefix) }
             val snapshot = SimilarityIndex.snapshot(
                 context = context,
-                items = allItems,
+                items = candidates,
                 algorithm = appSettings.similarityAlgorithm,
                 sensitivity = appSettings.similaritySensitivity,
             )
@@ -1197,9 +1212,10 @@ fun GalleryScreen(
 
         val done = result.moved + result.copiedOnly
         if (done.isNotEmpty()) {
-            // A grouped group is done with: the library filter hides the folder,
-            // and the exclusion keeps the old identity from resurfacing as a
-            // similar candidate if the prefix setting is ever changed back.
+            // A grouped group is done with: the pipeline's prefix filter keeps
+            // the folder's photos out of similar photos, and the exclusion keeps
+            // the old identity from resurfacing as a similar candidate if the
+            // prefix setting is ever changed back.
             SimilarityStore.exclude(
                 context,
                 done,
@@ -1271,10 +1287,11 @@ fun GalleryScreen(
     }
 
     // ── Similar photos ────────────────────────────────────────────────────
-    // Grouping stashes the whole group into a "<prefix>-N" folder beside them —
-    // nothing is deleted, the library's prefix filter hides the folder. The
-    // number is the next free one under the group's folder, taken from the
-    // provider rather than the filtered library so hidden folders still count.
+    // Grouping moves the whole group into a "<prefix>-N" folder beside them —
+    // nothing is deleted, and the photos stay in the gallery; the prefix filter
+    // keeps them out of similar photos. The number is the next free one under
+    // the group's folder, taken from the provider rather than the library so
+    // existing group folders still count.
     // With a SAF grant over the folder the move never raises the system write
     // consent; without one, the user is offered the grant once and may decline.
     fun coveringGroupGrant(dirPath: String?): Uri? {

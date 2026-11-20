@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalView
@@ -440,6 +441,11 @@ private fun DialogButton(
                 fontSize = 14.sp,
                 fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
+                // The buttons share one row at equal widths; a long label must
+                // stay on a single line (the confirm dialogs keep their labels
+                // terse) instead of wrapping and pushing the dialog taller.
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
