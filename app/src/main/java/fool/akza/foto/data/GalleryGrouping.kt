@@ -274,11 +274,12 @@ internal fun isUnderNoMedia(dir: String?, markers: Set<String>): Boolean {
 
 /**
  * True when any directory segment of [dirPath] starts with the group-folder
- * prefix: media moved into a "<prefix>-N" folder by the similarity screen is
- * stashed out of the gallery, so those directories are ignored wherever media
- * is filtered. Segment-aware: "Pictures/Group-1" matches the prefix "Group",
+ * prefix: media moved into a "<prefix>-N" folder by the similarity screen
+ * stays in the gallery but must stay out of the similarity pipeline, so those
+ * directories are ignored wherever similarity candidates are gathered.
+ * Segment-aware: "Pictures/Group-1" matches the prefix "Group",
  * "Pictures/Grouping" does not, and neither does a file merely named like the
- * prefix. Case-insensitive so changing the folder's case never unhides it.
+ * prefix. Case-insensitive so changing the folder's case never re-includes it.
  */
 internal fun isGroupedDir(dirPath: String?, prefix: String): Boolean {
     if (dirPath.isNullOrBlank() || prefix.isBlank()) return false

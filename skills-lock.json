@@ -1,17 +1,24 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
     "android-jetpack-compose": {
       "source": "thebushidocollective/han",
       "sourceType": "github",
       "skillPath": "plugins/specialized/android/skills/jetpack-compose/SKILL.md",
-      "computedHash": "7c17e8d8ecfc7159fa18a4359cc0e53868134b6bfd28e825b5c5473d52987853"
+      "computedHash": "ad4cec5dbd21c34b89994e0b578bb6d491efaca94e097d59af9d959feb64bf04"
     },
     "code-review-and-quality": {
       "source": "addyosmani/agent-skills",
       "sourceType": "github",
       "skillPath": "skills/code-review-and-quality/SKILL.md",
-      "computedHash": "6231479cc74c7ed70a5618b81b3f94034d9806c0319a1a23d15f9b94a368c581"
+      "computedHash": "de3aa215d1d63b7a3aca00e8cb024f75d8e476772ace5535444cdad749db99f5"
+    },
+    "ui-ux-pro-max": {
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "commit": "2de1134dc4d1cfe112934611ae5803ae17a1bd7e",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "computedHash": "605686282fb6812d8e3f4b1a06c9fb8ba7be4d7395090f41f221a9ba5a3dbe6b"
     }
   }
 }
