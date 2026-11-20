@@ -85,4 +85,24 @@ class DeleteProgressChaseTest {
         assertEquals(0f, chaseFrame(current = 1f, target = 0f, dtSeconds = frame), 0f)
         assertEquals(0.02f, chaseFrame(current = 0.9f, target = 0.02f, dtSeconds = frame), 0f)
     }
+
+    @Test
+    fun `a slower chase tau stays behind the default pace`() {
+        // The busy overlay passes a longer time constant so fast per-file
+        // bursts blend into one sweep; the defaults (delete bar) must keep
+        // their snappier pace, and both must still move toward the target.
+        val fast = chaseProgress(0f, 0.9f, 0.2f)
+        val slow = chaseProgress(0f, 0.9f, 0.2f, chaseTau = 0.45f)
+        assertTrue(slow < fast)
+        assertTrue(slow > 0f)
+    }
+
+    @Test
+    fun `a slower finish tau still lands inside the busy settle window`() {
+        // BusyFinishTau must converge on the target within the callers'
+        // ~460ms settle+fade window, or the bar visibly stops short of full.
+        var shown = 0f
+        repeat(28) { shown = chaseProgress(shown, 1f, frame, chaseTau = 0.45f, finishTau = 0.12f) }
+        assertTrue(shown > 0.97f)
+    }
 }

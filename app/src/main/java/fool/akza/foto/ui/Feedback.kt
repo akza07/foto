@@ -193,12 +193,21 @@ private const val ProgressRestartGap = 0.15f
  * continuous velocity (a fixed-duration tween per update restarts its easing
  * curve on every file, which is what made the bar look steppy). Snaps once it
  * is within [ProgressSnapEpsilon] so the bar lands exactly on 100%.
+ *
+ * [chaseTau]/[finishTau] let a caller slow the ease without changing the
+ * delete bar: they default to the delete constants.
  */
-internal fun chaseProgress(current: Float, target: Float, dtSeconds: Float): Float {
+internal fun chaseProgress(
+    current: Float,
+    target: Float,
+    dtSeconds: Float,
+    chaseTau: Float = ProgressChaseTau,
+    finishTau: Float = ProgressFinishTau,
+): Float {
     if (dtSeconds <= 0f) return current
     val gap = target - current
     if (abs(gap) <= ProgressSnapEpsilon) return target
-    val tau = if (target >= 1f) ProgressFinishTau else ProgressChaseTau
+    val tau = if (target >= 1f) finishTau else chaseTau
     return current + gap * (1f - exp(-dtSeconds / tau))
 }
 
@@ -207,11 +216,17 @@ internal fun chaseProgress(current: Float, target: Float, dtSeconds: Float): Flo
  * backwards step large enough to be a new run snaps instead of sweeping down,
  * while small corrections still ease.
  */
-internal fun chaseFrame(current: Float, target: Float, dtSeconds: Float): Float =
+internal fun chaseFrame(
+    current: Float,
+    target: Float,
+    dtSeconds: Float,
+    chaseTau: Float = ProgressChaseTau,
+    finishTau: Float = ProgressFinishTau,
+): Float =
     if (target < current - ProgressRestartGap) {
         target.coerceIn(0f, 1f)
     } else {
-        chaseProgress(current, target, dtSeconds)
+        chaseProgress(current, target, dtSeconds, chaseTau, finishTau)
     }
 
 /**
@@ -232,6 +247,8 @@ internal fun rememberChasedFraction(
     target: Float,
     running: Boolean = true,
     initialFraction: Float = target.coerceIn(0f, 1f),
+    chaseTau: Float = ProgressChaseTau,
+    finishTau: Float = ProgressFinishTau,
 ): Float {
     var shown by remember(key) { mutableFloatStateOf(initialFraction.coerceIn(0f, 1f)) }
     val liveTarget by rememberUpdatedState(target.coerceIn(0f, 1f))
@@ -242,7 +259,7 @@ internal fun rememberChasedFraction(
             withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    shown = chaseFrame(shown, liveTarget, dt)
+                    shown = chaseFrame(shown, liveTarget, dt, chaseTau, finishTau)
                 }
                 lastNanos = now
             }
@@ -421,6 +438,17 @@ private fun IndeterminateLine(modifier: Modifier = Modifier) {
 }
 
 /**
+ * The busy bar's chase is slower than the delete bar's on purpose. Busy runs
+ * are fast file batches (group moves, copies): the real count jumps every few
+ * dozen milliseconds, and a short time constant just tracks each discrete jump
+ * — the bar visibly "steps". A longer one blends the burst into one continuous
+ * sweep that still lands: [BusyFinishTau] settles ~98% of the gap inside the
+ * busy window's 320ms settle + fade, and the snap epsilon covers the rest.
+ */
+private const val BusyChaseTau = 0.45f
+private const val BusyFinishTau = 0.12f
+
+/**
  * Centered card shown while a long operation runs.
  *
  * The card itself is the loader: a title over one progress line. When the
@@ -449,6 +477,8 @@ internal fun BusyOverlay(
         target = target,
         running = visible && determinate,
         initialFraction = 0f,
+        chaseTau = BusyChaseTau,
+        finishTau = BusyFinishTau,
     )
     val shownDone = (shown * total).roundToInt().coerceIn(0, total)
 

@@ -947,12 +947,6 @@ fun GalleryScreen(
     fun unhideSimilarityCards(items: List<MediaItem>) {
         similarityHiddenUris = similarityHiddenUris - items.map { it.uri }.toSet()
     }
-
-    // Non-null while a similarity move runs; drives the slim progress row on
-    // the similarity cover itself. The modal busy overlay is technically on
-    // top of it, but a row beside the summary reads as progress on this
-    // screen's own work rather than a mystery dimming the whole app.
-    var similarityMoveProgress by remember { mutableStateOf<SimilarityMoveProgress?>(null) }
     var groupMoveAfterConsent by remember { mutableStateOf<PendingGroupMove?>(null) }
     // The rule-3 retry: a merge add waits on the same provider consent.
     var pendingGroupAdd by remember { mutableStateOf<PendingGroupAdd?>(null) }
@@ -1263,17 +1257,13 @@ fun GalleryScreen(
             UiText.Qty(R.plurals.similarity_group_moving, items.size),
             items.size,
         )
-        similarityMoveProgress = SimilarityMoveProgress(done = 0, total = items.size)
         val result = try {
             MediaRepository.moveGroupToFolder(
                 context = context,
                 items = items,
                 folderName = folderName,
                 treeGrant = treeGrant,
-                onProgress = { done ->
-                    busyDone = done
-                    similarityMoveProgress = SimilarityMoveProgress(done, items.size)
-                },
+                onProgress = { done -> busyDone = done },
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Cancellation is a lifecycle event (the scope left composition), not
@@ -1292,7 +1282,6 @@ fun GalleryScreen(
             busyDone = items.size
             delay(BusySettleMs)
             stopBusy()
-            similarityMoveProgress = null
         }
 
         val done = result.moved + result.copiedOnly
@@ -1355,17 +1344,13 @@ fun GalleryScreen(
             UiText.Qty(R.plurals.similarity_group_moving, items.size),
             items.size,
         )
-        similarityMoveProgress = SimilarityMoveProgress(done = 0, total = items.size)
         val result = try {
             MediaRepository.moveItemsIntoGroupDir(
                 context = context,
                 items = items,
                 groupDirPath = section.dirPath,
                 treeGrant = treeGrant,
-                onProgress = { done ->
-                    busyDone = done
-                    similarityMoveProgress = SimilarityMoveProgress(done, items.size)
-                },
+                onProgress = { done -> busyDone = done },
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Same lifecycle distinction as the folder move: a canceled scope is
@@ -1378,7 +1363,6 @@ fun GalleryScreen(
             busyDone = items.size
             delay(BusySettleMs)
             stopBusy()
-            similarityMoveProgress = null
         }
 
         val done = result.moved + result.copiedOnly
@@ -1662,8 +1646,8 @@ fun GalleryScreen(
     }
 
     // Grouping moves files into the folder the user named in the dialog; the
-    // prefilled default came from [defaultGroupFolderName]. The card hides with
-    // the confirm and the in-list progress row carries the wait.
+    // prefilled default came from [defaultGroupFolderName]. The card hides
+    // with the confirm and the modal busy overlay carries the wait.
     val groupFolderOf: (SimilarityGroup, String) -> Unit = { group, folderName ->
         hideSimilarityCards(group.items)
         scope.launch { groupIntoFolder(group, folderName) }
@@ -2024,7 +2008,6 @@ fun GalleryScreen(
                     showSettings = true
                 },
                 hiddenUris = similarityHiddenUris,
-                moveProgress = similarityMoveProgress,
             )
         }
 
