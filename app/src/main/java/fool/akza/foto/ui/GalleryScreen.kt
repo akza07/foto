@@ -146,9 +146,9 @@ import fool.akza.foto.data.attention.AttentionRepository
 import fool.akza.foto.data.attention.AttentionTile
 import fool.akza.foto.data.attention.attentionKey
 import fool.akza.foto.data.similarity.GroupFolders
+import fool.akza.foto.data.similarity.GroupedSection
 import fool.akza.foto.data.similarity.SimilarityGroup
 import fool.akza.foto.data.canonicalDirPath
-import fool.akza.foto.data.isGroupedDir
 import fool.akza.foto.data.similarity.SimilarityIndex
 import fool.akza.foto.data.similarity.SimilarityIndexer
 import fool.akza.foto.data.similarity.SimilarityStore
@@ -285,6 +285,21 @@ private data class PendingGroupMove(
     val afterConsent: Boolean = false,
     /** SAF grant covering the folder, when the move can run without system consent. */
     val treeGrant: Uri? = null,
+)
+
+/**
+ * A merge proposal's move into an existing group folder, waiting on the system
+ * write-consent dialog.
+ *
+ * Separate from [PendingGroupMove] because the retry must target the group
+ * directory instead of a folder name, and reuses the section captured with the
+ * tap — the card itself may be gone from the snapshot by the time the provider
+ * answers.
+ */
+private data class PendingGroupAdd(
+    val items: List<MediaItem>,
+    val section: GroupedSection,
+    val afterConsent: Boolean = false,
 )
 
 // Transition timings.
@@ -637,46 +652,41 @@ fun GalleryScreen(
 
     // Keep the similarity signatures in step with the library, for the same
     // reason and with the same incremental stamp check as the metadata index.
-    // Grouped photos stay in the gallery but never enter the index: the
-    // "<prefix>-N" folders are filtered out here, so a grouped group stops
-    // existing as a similar candidate instead of vanishing from Photos/Albums.
+    // Grouped photos are indexed too: the group's fingerprints are what let a
+    // new copy of the same shot be matched to it. The snapshot filters them out
+    // of the cleanup cards through the marker cache, so they still never come
+    // back as candidates.
     LaunchedEffect(
         allItems,
         similarityVersion,
         appSettings.similarityIndexing,
-        appSettings.similarityGroupFolderPrefix,
     ) {
         if (!appSettings.similarityIndexing || allItems.isEmpty()) return@LaunchedEffect
-        val prefix = appSettings.similarityGroupFolderPrefix
-        val candidates = allItems.filterNot { isGroupedDir(it.canonicalDirPath(), prefix) }
         SimilarityIndexer.sync(
             context,
-            candidates,
+            allItems,
             complete = visibleContent?.provisional != true,
         )
     }
 
     // The albums tile. Grouping is cheap relative to hashing, but it still walks
     // the library, so it runs off a change in the index or in the settings — never
-    // on a recomposition. Grouped photos are skipped with the same prefix filter
-    // the indexer applies, so the count mirrors exactly what the screen shows.
+    // on a recomposition. The snapshot applies the marker-cache sections itself,
+    // so one call covers both cleanup cards and merge proposals.
     LaunchedEffect(
         similarityVersion,
         similarityGeneration,
         appSettings.similarityAlgorithm,
         appSettings.similaritySensitivity,
         appSettings.similarityIndexing,
-        appSettings.similarityGroupFolderPrefix,
         allItems,
     ) {
         similarityTile = if (!appSettings.similarityIndexing) {
             SimilarityTileState(groupCount = 0, disabled = true)
         } else {
-            val prefix = appSettings.similarityGroupFolderPrefix
-            val candidates = allItems.filterNot { isGroupedDir(it.canonicalDirPath(), prefix) }
             val snapshot = SimilarityIndex.snapshot(
                 context = context,
-                items = candidates,
+                items = allItems,
                 algorithm = appSettings.similarityAlgorithm,
                 sensitivity = appSettings.similaritySensitivity,
             )
@@ -921,6 +931,9 @@ fun GalleryScreen(
     var renameAfterConsent by remember { mutableStateOf<PendingRename?>(null) }
     var pendingGroupMove by remember { mutableStateOf<PendingGroupMove?>(null) }
     var groupMoveAfterConsent by remember { mutableStateOf<PendingGroupMove?>(null) }
+    // The rule-3 retry: a merge add waits on the same provider consent.
+    var pendingGroupAdd by remember { mutableStateOf<PendingGroupAdd?>(null) }
+    var groupAddAfterConsent by remember { mutableStateOf<PendingGroupAdd?>(null) }
     // Viewer item currently shown in the rename dialog.
     var renameItem by remember { mutableStateOf<MediaItem?>(null) }
     // Items the Undo bar can put back into the library.
@@ -1111,11 +1124,13 @@ fun GalleryScreen(
         val api29 = pendingDeleteItems
         val renaming = pendingRename
         val groupMoving = pendingGroupMove
+        val groupAdding = pendingGroupAdd
         pendingTrashItems = emptyList()
         pendingRestoreItems = emptyList()
         pendingDeleteItems = emptyList()
         pendingRename = null
         pendingGroupMove = null
+        pendingGroupAdd = null
         // The app-side copy work (if any) is done once the provider dialog returns.
         deleteProgress = null
         stopBusy()
@@ -1134,6 +1149,10 @@ fun GalleryScreen(
                 toastKey += 1
                 toastMessage = UiText.Res(R.string.similarity_group_canceled)
             }
+            if (groupAdding != null) {
+                toastKey += 1
+                toastMessage = UiText.Res(R.string.similarity_group_canceled)
+            }
             return@rememberLauncherForActivityResult
         }
         when {
@@ -1142,6 +1161,8 @@ fun GalleryScreen(
             renaming != null -> renameAfterConsent = renaming.copy(afterConsent = true)
             groupMoving != null ->
                 groupMoveAfterConsent = groupMoving.copy(afterConsent = true)
+            groupAdding != null ->
+                groupAddAfterConsent = groupAdding.copy(afterConsent = true)
             // The provider has already moved these into the system trash.
             trashing.isNotEmpty() -> {
                 removeDeletedBatch(trashing)
@@ -1284,6 +1305,74 @@ fun GalleryScreen(
         }
     }
 
+    // Rule 3: new photos join an existing group folder. Same busy/toast/consent
+    // treatment as the folder move above — only the target differs: the group
+    // directory itself, whose snapshot the repository rewrites afterwards.
+    suspend fun performGroupAdd(
+        items: List<MediaItem>,
+        section: GroupedSection,
+        afterConsent: Boolean = false,
+        treeGrant: Uri? = null,
+    ) {
+        startBusy(
+            UiText.Qty(R.plurals.similarity_group_moving, items.size),
+            items.size,
+        )
+        val result = try {
+            MediaRepository.moveItemsIntoGroupDir(
+                context = context,
+                items = items,
+                groupDirPath = section.dirPath,
+                treeGrant = treeGrant,
+                onProgress = { done -> busyDone = done },
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Same lifecycle distinction as the folder move: a canceled scope is
+            // not a provider failure.
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("similarity: group add failed", e)
+            GroupMoveResult(failed = items)
+        } finally {
+            busyDone = items.size
+            delay(BusySettleMs)
+            stopBusy()
+        }
+
+        val done = result.moved + result.copiedOnly
+        if (done.isNotEmpty()) {
+            toastKey += 1
+            toastMessage = if (result.copiedOnly.isEmpty()) {
+                UiText.Res(R.string.similarity_group_moved, listOf(done.size, section.dirName))
+            } else {
+                UiText.Res(
+                    R.string.similarity_group_moved_partial,
+                    listOf(result.moved.size, done.size, section.dirName),
+                )
+            }
+        } else if (result.failed.isNotEmpty()) {
+            toastKey += 1
+            toastMessage = UiText.Res(R.string.similarity_group_failed)
+        }
+
+        val consent = result.consent
+        if (consent != null) {
+            if (afterConsent) {
+                toastKey += 1
+                toastMessage = UiText.Res(R.string.similarity_group_failed)
+                reload()
+            } else {
+                // Retry only what was refused, into the same group folder.
+                pendingGroupAdd = PendingGroupAdd(items = result.failed, section = section)
+                consentLauncher.launch(
+                    androidx.activity.result.IntentSenderRequest.Builder(consent).build(),
+                )
+            }
+        } else {
+            reload()
+        }
+    }
+
     // ── Group-folder access ────────────────────────────────────────────────
     // Grouping moves photos the app may not own. A persisted SAF grant for the
     // folder routes every move through the document provider — no system write
@@ -1316,10 +1405,11 @@ fun GalleryScreen(
 
     // ── Similar photos ────────────────────────────────────────────────────
     // Grouping moves the whole group into a "<prefix>-N" folder beside them —
-    // nothing is deleted, and the photos stay in the gallery; the prefix filter
-    // keeps them out of similar photos. The number is the next free one under
-    // the group's folder, taken from the provider rather than the library so
-    // existing group folders still count.
+    // nothing is deleted, and the photos stay in the gallery; the folder's
+    // marker keeps them out of similar photos (the snapshot reads it from the
+    // marker cache, not from the folder name). The number is the next free one
+    // under the group's folder, taken from the provider rather than the library
+    // so existing group folders still count.
     // With a SAF grant over the folder the move never raises the system write
     // consent; without one, the user is offered the grant once and may decline.
     fun coveringGroupGrant(dirPath: String?): Uri? {
@@ -1360,6 +1450,13 @@ fun GalleryScreen(
         val request = groupMoveAfterConsent ?: return@LaunchedEffect
         performGroupMove(request.items, request.folderName, afterConsent = true, treeGrant = null)
         groupMoveAfterConsent = null
+    }
+
+    // Same key discipline as the folder-move retry above.
+    LaunchedEffect(groupAddAfterConsent) {
+        val request = groupAddAfterConsent ?: return@LaunchedEffect
+        performGroupAdd(request.items, request.section, afterConsent = true, treeGrant = null)
+        groupAddAfterConsent = null
     }
 
     // The duplicate actions live below, after [trashAndDelete]: Kotlin requires a
@@ -1508,6 +1605,14 @@ fun GalleryScreen(
 
     val groupFolderOf: (SimilarityGroup) -> Unit = { group ->
         scope.launch { groupIntoFolder(group) }
+    }
+
+    // Growing a group: the covering grant, when there is one, keeps the move
+    // prompt-free; otherwise the repository's MediaStore route asks for consent
+    // and reports what it could not move.
+    val addToGroupOf: (SimilarityGroup, GroupedSection) -> Unit = { group, section ->
+        val grant = coveringGroupGrant(section.dirPath)
+        scope.launch { performGroupAdd(group.items, section, treeGrant = grant) }
     }
 
     val markGroupNotSimilar: (SimilarityGroup) -> Unit = { group ->
@@ -1841,6 +1946,7 @@ fun GalleryScreen(
                 onThumbDisposed = { uri -> similarityRects.remove(uri) },
                 onKeepBest = keepBestOfGroup,
                 onGroupFolder = groupFolderOf,
+                onAddToGroup = addToGroupOf,
                 onNotSimilar = markGroupNotSimilar,
                 onOpenSettings = {
                     showSimilarity = false
