@@ -3,6 +3,14 @@ package fool.akza.foto.ui
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -1000,41 +1008,63 @@ private fun FolderBrowserDialog(
                     Spacer(Modifier.height(6.dp))
                     HorizontalDivider(color = Border)
 
-                    LazyColumn(
+                    // One animated level at a time: going down pushes the
+                    // list left, going back up pushes it right, so the tree has
+                    // a spatial direction instead of swapping in place. The
+                    // motion matches the app's other screens (a short slide plus
+                    // a fade, under 250ms, FastOutSlowIn).
+                    AnimatedContent(
+                        targetState = current,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                    ) {
-                        if (current.path.isEmpty()) {
-                            item(key = "beside") {
-                                DestinationRow(
-                                    title = stringResource(R.string.similarity_group_destination_beside),
-                                    subtitle = stringResource(R.string.similarity_group_destination_beside_hint),
-                                    photoCount = 0,
-                                    isSelected = selected.isBlank(),
-                                    onClick = { onConfirm("") },
+                        transitionSpec = {
+                            val descending = targetState.path.length > initialState.path.length
+                            val direction = if (descending) 1 else -1
+                            (
+                                slideInHorizontally(
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                ) { full -> direction * full / 5 } + fadeIn(tween(160))
+                                ).togetherWith(
+                                slideOutHorizontally(
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                ) { full -> -direction * full / 5 } + fadeOut(tween(120)),
+                            )
+                        },
+                        label = "folderLevel",
+                    ) { level ->
+                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            if (level.path.isEmpty()) {
+                                item(key = "beside") {
+                                    DestinationRow(
+                                        title = stringResource(R.string.similarity_group_destination_beside),
+                                        subtitle = stringResource(R.string.similarity_group_destination_beside_hint),
+                                        photoCount = 0,
+                                        isSelected = selected.isBlank(),
+                                        onClick = { onConfirm("") },
+                                    )
+                                }
+                            }
+                            items(
+                                items = level.children,
+                                key = { it.path.lowercase() },
+                            ) { node ->
+                                FolderRow(
+                                    node = node,
+                                    isSelected = node.path.equals(selected, ignoreCase = true),
+                                    onOpen = { currentPath = node.path },
                                 )
                             }
-                        }
-                        items(
-                            items = current.children,
-                            key = { it.path.lowercase() },
-                        ) { node ->
-                            FolderRow(
-                                node = node,
-                                isSelected = node.path.equals(selected, ignoreCase = true),
-                                onOpen = { currentPath = node.path },
-                            )
-                        }
-                        if (root.children.isEmpty()) {
-                            item(key = "empty") {
-                                Text(
-                                    text = stringResource(R.string.similarity_group_destination_pick_empty),
-                                    color = TextMuted,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
-                                )
+                            if (root.children.isEmpty()) {
+                                item(key = "empty") {
+                                    Text(
+                                        text = stringResource(R.string.similarity_group_destination_pick_empty),
+                                        color = TextMuted,
+                                        fontSize = 14.sp,
+                                        lineHeight = 20.sp,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1047,17 +1077,25 @@ private fun FolderBrowserDialog(
                         fontSize = 11.sp,
                     )
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = if (current.path.isEmpty()) {
-                            stringResource(R.string.similarity_group_destination_browser_root)
-                        } else {
-                            current.path
+                    AnimatedContent(
+                        targetState = current.path,
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
                         },
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                        label = "folderPath",
+                    ) { path ->
+                        Text(
+                            text = if (path.isEmpty()) {
+                                stringResource(R.string.similarity_group_destination_browser_root)
+                            } else {
+                                path
+                            },
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (current.path.isEmpty()) {
                         Spacer(Modifier.height(4.dp))
                         Text(
