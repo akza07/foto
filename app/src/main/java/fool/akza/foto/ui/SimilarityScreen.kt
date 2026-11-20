@@ -31,18 +31,22 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -77,6 +81,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -210,23 +215,23 @@ internal fun SimilarityScreen(
     val sensitivity = settings.similaritySensitivity
     val indexingEnabled = settings.similarityIndexing
 
-    // The destination picker's choices: every directory the loaded library
-    // actually uses, derived from the same items the Albums view groups — an
-    // in-app list, not a system picker, so it opens instantly and styles like
-    // the rest of the app. Counted so a folder of 2 vacation photos is not
-    // mistaken for the camera roll. Derived on the default dispatcher, keeping
-    // the previous list until the new one lands (one-frame-stale is fine).
-    var directoryOptions by remember { mutableStateOf<List<DirectoryOption>>(emptyList()) }
+    // The destination browser's tree: every directory the loaded library
+    // actually uses and how many photos it directly holds, derived from the
+    // same items the Albums view groups — an in-app browser, not a system
+    // picker, so it opens instantly and styles like the rest of the app.
+    // Counted so a folder of 2 vacation photos is not mistaken for the camera
+    // roll, and folded into a tree by the picker so a parent like "DCIM" is
+    // reachable even when every photo lives one level below it. Derived on the
+    // default dispatcher, keeping the previous map until the new one lands
+    // (one-frame-stale is fine).
+    var folderPhotoCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     LaunchedEffect(items) {
-        directoryOptions = withContext(Dispatchers.Default) {
+        folderPhotoCounts = withContext(Dispatchers.Default) {
             items.asSequence()
                 .mapNotNull { it.canonicalDirPath()?.trim('/') }
                 .filter { it.isNotBlank() }
                 .groupingBy { it }
                 .eachCount()
-                .map { (dir, count) -> DirectoryOption(dirPath = dir, photoCount = count) }
-                .sortedBy { it.dirPath.lowercase() }
-                .toList()
         }
     }
 
@@ -437,7 +442,7 @@ internal fun SimilarityScreen(
             count = group.size,
             defaultName = defaultName,
             initialDestination = destinationDirPath,
-            directories = directoryOptions,
+            photoCounts = folderPhotoCounts,
             requestFolderName = { destination -> onRequestGroupFolderName(group, destination) },
             badge = stringResource(R.string.similarity_group_confirm_badge),
             onConfirm = { name, destination ->
@@ -585,9 +590,6 @@ private fun SimilarityGroup.touches(hidden: Set<Uri>): Boolean {
     return groupedSections.any { section -> section.items.any { it.uri in hidden } }
 }
 
-/** One selectable destination in the in-app folder picker. */
-private data class DirectoryOption(val dirPath: String, val photoCount: Int)
-
 /**
  * The gate before a folder move. The marker file makes the directory's *name*
  * irrelevant to grouping, so the name and the destination are the two things
@@ -603,7 +605,8 @@ private fun GroupFolderNameDialog(
     count: Int,
     defaultName: String,
     initialDestination: String,
-    directories: List<DirectoryOption>,
+    /** Canonical relative folder path to how many photos it directly holds. */
+    photoCounts: Map<String, Int>,
     /** The next free "<prefix>-N" at a destination, for pristine re-picks. */
     requestFolderName: suspend (String) -> String,
     badge: String,
@@ -825,7 +828,7 @@ private fun GroupFolderNameDialog(
 
     if (showPicker) {
         DirectoryPickerDialog(
-            directories = directories,
+            photoCounts = photoCounts,
             selected = destination,
             onPick = {
                 destination = it
@@ -837,24 +840,43 @@ private fun GroupFolderNameDialog(
 }
 
 /**
- * The in-app destination picker: the library's own directories, listed with
- * their photo counts. No system picker is involved — the list is derived from
- * the loaded items, opens instantly, and styles like every other dialog.
- * "Beside the group's photos" (the legacy placement) stays selectable so the
- * remembered destination can always be undone.
+ * The in-app destination browser: the library's own folder tree, one level at
+ * a time, with breadcrumbs back up to any ancestor.
+ *
+ * The flat inventory this replaces sorted every directory by full path, so
+ * hundreds of rows sat in one list with no notion of a parent — and a folder
+ * like "DCIM" could not be chosen even when every photo lived in
+ * "DCIM/Camera". The tree keeps the same instant, in-app, style-matched
+ * surface but navigates like a file browser: rows open folders, the
+ * breadcrumb bar steps back up, and "Use this folder" commits the level the
+ * user is looking at. "Beside the group's photos" (the legacy placement)
+ * stays one tap away at the top level, so a remembered destination can always
+ * be undone.
  */
 @Composable
 private fun DirectoryPickerDialog(
-    directories: List<DirectoryOption>,
+    photoCounts: Map<String, Int>,
     selected: String,
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val root = remember(photoCounts) { FolderTree.build(photoCounts) }
+    // Opens on the remembered destination so "change it" starts where the last
+    // choice landed. A destination that no longer holds photos opens at the top
+    // instead of on a level the tree cannot resolve.
+    var currentPath by remember(root, selected) {
+        mutableStateOf(
+            if (selected.isNotBlank() && FolderTree.find(root, selected) != null) selected else "",
+        )
+    }
+    val current = FolderTree.find(root, currentPath) ?: root
+    val trail = remember(root, current.path) { FolderTree.trail(root, current.path) }
+
     AnimatedDialog(onDismiss = onDismiss) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
+                .padding(horizontal = 24.dp),
             shape = RoundedCornerShape(16.dp),
             color = ThemeSurface,
             border = BorderStroke(1.dp, ControlBorder),
@@ -867,36 +889,270 @@ private fun DirectoryPickerDialog(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.similarity_group_destination_pick_body),
+                    color = TextMuted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+
+                Spacer(Modifier.height(14.dp))
+                BreadcrumbBar(
+                    trail = trail,
+                    onOpen = { currentPath = it },
+                )
+                Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = Border)
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp),
+                        .heightIn(max = 320.dp),
                 ) {
-                    item(key = "beside") {
-                        DestinationRow(
-                            title = stringResource(R.string.similarity_group_destination_beside),
-                            subtitle = stringResource(R.string.similarity_group_destination_beside_hint),
-                            photoCount = 0,
-                            isSelected = selected.isBlank(),
-                            onClick = { onPick("") },
-                        )
+                    if (current.path.isEmpty()) {
+                        item(key = "beside") {
+                            DestinationRow(
+                                title = stringResource(R.string.similarity_group_destination_beside),
+                                subtitle = stringResource(R.string.similarity_group_destination_beside_hint),
+                                photoCount = 0,
+                                isSelected = selected.isBlank(),
+                                onClick = { onPick("") },
+                            )
+                        }
                     }
                     items(
-                        items = directories,
-                        key = { it.dirPath },
-                    ) { option ->
-                        DestinationRow(
-                            title = option.dirPath.substringAfterLast('/'),
-                            subtitle = option.dirPath,
-                            photoCount = option.photoCount,
-                            isSelected = option.dirPath == selected,
-                            onClick = { onPick(option.dirPath) },
+                        items = current.children,
+                        key = { it.path.lowercase() },
+                    ) { node ->
+                        FolderRow(
+                            node = node,
+                            isSelected = node.path.equals(selected, ignoreCase = true),
+                            onOpen = { currentPath = node.path },
                         )
                     }
+                    if (root.children.isEmpty()) {
+                        item(key = "empty") {
+                            Text(
+                                text = stringResource(R.string.similarity_group_destination_pick_empty),
+                                color = TextMuted,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Border)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.similarity_group_destination_browser_current),
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (current.path.isEmpty()) {
+                        stringResource(R.string.similarity_group_destination_browser_root)
+                    } else {
+                        current.path
+                    },
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (current.path.isEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.similarity_group_destination_pick_open_hint),
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    DialogButton(
+                        label = stringResource(R.string.action_cancel),
+                        onClick = onDismiss,
+                        filled = false,
+                        destructive = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DialogButton(
+                        label = stringResource(R.string.similarity_group_destination_use),
+                        onClick = { onPick(current.path) },
+                        filled = true,
+                        destructive = false,
+                        enabled = current.path.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
+    }
+}
+
+/**
+ * The path to the current level, root first: an up arrow (one level) plus one
+ * tappable crumb per ancestor. The tail is the level on screen, so the row
+ * scrolls itself to keep it visible on deep paths.
+ */
+@Composable
+private fun BreadcrumbBar(
+    trail: List<FolderNode>,
+    onOpen: (String) -> Unit,
+) {
+    val state = rememberLazyListState()
+    val rootLabel = stringResource(R.string.similarity_group_destination_browser_root)
+    val upDescription = stringResource(R.string.similarity_group_destination_browser_up)
+    LaunchedEffect(trail) {
+        if (trail.isNotEmpty()) state.scrollToItem(trail.lastIndex)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (trail.size > 1) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button) { onOpen(trail[trail.lastIndex - 1].path) }
+                    .semantics { contentDescription = upDescription },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = null,
+                    tint = TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+        }
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            state = state,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(trail) { index, node ->
+                if (index > 0) {
+                    Text(
+                        text = "/",
+                        color = TextMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                    )
+                }
+                val isCurrent = index == trail.lastIndex
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .then(
+                            if (isCurrent) Modifier
+                            else Modifier.clickable(role = Role.Button) { onOpen(node.path) },
+                        )
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = node.name.ifBlank { rootLabel },
+                        color = if (isCurrent) TextPrimary else TextMuted,
+                        fontSize = 13.sp,
+                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One folder row in the browser: opens the folder, shows what is inside. */
+@Composable
+private fun FolderRow(
+    node: FolderNode,
+    isSelected: Boolean,
+    onOpen: () -> Unit,
+) {
+    val photos = pluralStringResource(
+        R.plurals.similarity_photo_count,
+        node.totalPhotoCount,
+        node.totalPhotoCount,
+    )
+    val subtitle = if (node.children.isEmpty()) {
+        photos
+    } else {
+        stringResource(
+            R.string.similarity_group_destination_row_breakdown,
+            photos,
+            pluralStringResource(
+                R.plurals.similarity_group_destination_subfolder_count,
+                node.children.size,
+                node.children.size,
+            ),
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onOpen)
+            .semantics { selected = isSelected }
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Folder,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = node.name,
+                color = TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = TextMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isSelected) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = TextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -914,6 +1170,7 @@ private fun DestinationRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onClick)
+            .semantics { selected = isSelected }
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -559,7 +559,19 @@
     <string name="similarity_group_destination_beside">Beside the group\'s photos</string>
     <string name="similarity_group_destination_beside_hint">Wherever the group\'s best photo lives</string>
     <string name="similarity_group_destination_pick_title">Choose a folder</string>
-    <string name="similarity_group_destination_row_description">Choose which folder the group folder is created in. Opens a folder list.</string>
+    <string name="similarity_group_destination_pick_body">Browse your library\'s folders. The group folder is created inside the one you pick.</string>
+    <string name="similarity_group_destination_pick_empty">No folders with photos in your library yet.</string>
+    <string name="similarity_group_destination_pick_open_hint">Open a folder to choose it.</string>
+    <string name="similarity_group_destination_browser_root">All folders</string>
+    <string name="similarity_group_destination_browser_current">Folder</string>
+    <string name="similarity_group_destination_browser_up">Go up one folder</string>
+    <string name="similarity_group_destination_row_breakdown">%1$s · %2$s</string>
+    <string name="similarity_group_destination_use">Use this folder</string>
+    <string name="similarity_group_destination_row_description">Choose which folder the group folder is created in. Opens a folder browser.</string>
+    <plurals name="similarity_group_destination_subfolder_count">
+        <item quantity="one">%1$d subfolder</item>
+        <item quantity="other">%1$d subfolders</item>
+    </plurals>
     <string name="similarity_group_confirm_badge">No longer shown as similar · Nothing is deleted</string>
     <string name="similarity_group_access_title">Allow folder access?</string>
     <string name="similarity_group_access_message">One-time access to “%1$s” — future moves need no system prompt.</string>

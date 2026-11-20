@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -95,6 +96,9 @@ private const val BackdropScale = 0.5f
 
 /** Ceiling for the synchronous copy; on expiry the scrim falls back to the plain tint. */
 private const val BackdropCopyTimeoutMs = 250L
+
+/** A disabled [DialogButton] keeps its slot but fades to read as unavailable. */
+private const val DisabledActionAlpha = 0.4f
 
 /** Copy thread for [captureBackdrop]'s synchronous PixelCopy: the callback must not land on the main looper, which is blocked waiting for it. */
 private val SnapshotThread = HandlerThread("dialog-backdrop").apply { start() }
@@ -411,6 +415,8 @@ internal fun DialogButton(
     filled: Boolean,
     destructive: Boolean,
     modifier: Modifier = Modifier,
+    /** A disabled action keeps its slot (and its label) but cannot be run. */
+    enabled: Boolean = true,
 ) {
     val background = when {
         filled && destructive -> DeleteRed
@@ -428,7 +434,8 @@ internal fun DialogButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick),
+            .alpha(if (enabled) 1f else DisabledActionAlpha)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         shape = RoundedCornerShape(10.dp),
         color = background,
         border = outline?.let { BorderStroke(1.dp, it) },
