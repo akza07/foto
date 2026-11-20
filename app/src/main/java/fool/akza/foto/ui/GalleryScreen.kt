@@ -1423,15 +1423,7 @@ fun GalleryScreen(
         return null
     }
 
-    suspend fun groupIntoFolder(group: SimilarityGroup) {
-        val prefix = SettingsRepository.settings.value.similarityGroupFolderPrefix
-        val number = try {
-            MediaRepository.nextGroupFolderNumber(context, group.best, prefix)
-        } catch (e: Exception) {
-            AppLog.w("similarity: couldn't pick a group folder number", e)
-            1
-        }
-        val folderName = GroupFolders.folderName(prefix, number)
+    suspend fun groupIntoFolder(group: SimilarityGroup, folderName: String) {
         val grant = coveringGroupGrant(group.best.canonicalDirPath())
         if (grant != null) {
             performGroupMove(group.items, folderName, treeGrant = grant)
@@ -1603,8 +1595,24 @@ fun GalleryScreen(
         trashAndDelete(group.duplicates)
     }
 
-    val groupFolderOf: (SimilarityGroup) -> Unit = { group ->
-        scope.launch { groupIntoFolder(group) }
+    // The default "<prefix>-N" the name dialog prefills: the next free number
+    // beside the group's best copy. A failed scan falls back to N=1 — the
+    // field is editable, so a wrong guess costs the user one keystroke.
+    val defaultGroupFolderName: suspend (SimilarityGroup) -> String = { group ->
+        val prefix = SettingsRepository.settings.value.similarityGroupFolderPrefix
+        val number = try {
+            MediaRepository.nextGroupFolderNumber(context, group.best, prefix)
+        } catch (e: Exception) {
+            AppLog.w("similarity: couldn't pick a group folder number", e)
+            1
+        }
+        GroupFolders.folderName(prefix, number)
+    }
+
+    // Grouping moves files into the folder the user named in the dialog; the
+    // prefilled default came from [defaultGroupFolderName].
+    val groupFolderOf: (SimilarityGroup, String) -> Unit = { group, folderName ->
+        scope.launch { groupIntoFolder(group, folderName) }
     }
 
     // Growing a group: the covering grant, when there is one, keeps the move
@@ -1946,6 +1954,7 @@ fun GalleryScreen(
                 onThumbDisposed = { uri -> similarityRects.remove(uri) },
                 onKeepBest = keepBestOfGroup,
                 onGroupFolder = groupFolderOf,
+                onRequestGroupFolderName = defaultGroupFolderName,
                 onAddToGroup = addToGroupOf,
                 onNotSimilar = markGroupNotSimilar,
                 onOpenSettings = {

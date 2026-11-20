@@ -399,9 +399,13 @@ internal fun ConfirmDialog(
     }
 }
 
-/** 48dp dialog action with the default ripple and a visible boundary. */
+/**
+ * 48dp dialog action with the default ripple and a visible boundary.
+ * Internal so the other dialogs in this package (e.g. the similarity
+ * folder-name prompt) reuse the exact same action pill instead of a copy.
+ */
 @Composable
-private fun DialogButton(
+internal fun DialogButton(
     label: String,
     onClick: () -> Unit,
     filled: Boolean,

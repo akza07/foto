@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
@@ -60,7 +63,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -69,13 +75,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
+import fool.akza.foto.data.similarity.GroupFolders
 import fool.akza.foto.data.similarity.GroupedSection
 import fool.akza.foto.data.similarity.SimilarityGroup
 import fool.akza.foto.data.similarity.SimilarityIndex
@@ -135,7 +146,14 @@ internal fun SimilarityScreen(
     onBack: () -> Unit,
     onOpen: (List<MediaItem>, Int) -> Unit,
     onKeepBest: (SimilarityGroup) -> Unit,
-    onGroupFolder: (SimilarityGroup) -> Unit,
+    /**
+     * Moves the group into a new folder the user named in the dialog. The name
+     * is never defaulted here — [onRequestGroupFolderName] prefilled the field
+     * and the user confirmed or edited it.
+     */
+    onGroupFolder: (SimilarityGroup, String) -> Unit,
+    /** The default "<prefix>-N" name for the move dialog, computed off-screen. */
+    onRequestGroupFolderName: suspend (SimilarityGroup) -> String,
     onAddToGroup: (SimilarityGroup, GroupedSection) -> Unit,
     onNotSimilar: (SimilarityGroup) -> Unit,
     onOpenSettings: () -> Unit,
@@ -153,9 +171,14 @@ internal fun SimilarityScreen(
     // the predefined name, so it has to be captured where the row is drawn.
     var keepTarget by remember { mutableStateOf<SimilarityGroup?>(null) }
     // Grouping is not destructive, but it does move files: the gate is the
-    // app's own card — one line, consequence badge — and nothing else stands
-    // between the tap and the move (a granted folder needs no system prompt).
+    // app's own name dialog — prefilled default, one line, consequence badge —
+    // and nothing else stands between the confirm and the move (a granted
+    // folder needs no system prompt).
     var groupTarget by remember { mutableStateOf<SimilarityGroup?>(null) }
+    // The prefilled "<prefix>-N" default for [groupTarget]'s dialog; null while
+    // the off-screen numbering scan runs, and the dialog waits for it rather
+    // than flashing an empty field.
+    var groupFolderName by remember { mutableStateOf<String?>(null) }
     // Growing an existing group: the card can target more than one folder, so
     // the pending request carries the section that was tapped.
     var addTarget by remember { mutableStateOf<PendingSimilarityAdd?>(null) }
@@ -163,6 +186,18 @@ internal fun SimilarityScreen(
     val algorithm = settings.similarityAlgorithm
     val sensitivity = settings.similaritySensitivity
     val indexingEnabled = settings.similarityIndexing
+
+    // The default name needs a folder scan (highest existing N), so it is
+    // requested off-screen the moment the dialog target is set. A failed scan
+    // falls back to "<prefix>-1" — naming, not truth, is what it provides.
+    LaunchedEffect(groupTarget) {
+        val target = groupTarget ?: run {
+            groupFolderName = null
+            return@LaunchedEffect
+        }
+        groupFolderName = runCatching { onRequestGroupFolderName(target) }.getOrNull()
+            ?: GroupFolders.folderName(settings.similarityGroupFolderPrefix, 1)
+    }
 
     LaunchedEffect(
         storeVersion,
@@ -334,22 +369,19 @@ internal fun SimilarityScreen(
         )
     }
 
-    // The app's own gate: single-line message, consequence badge, frosted
-    // backdrop — the system consent only ever appears when the folder has no
-    // access grant, and the offer to grant it lives one screen up.
+    // The app's own gate: a name dialog prefilled with the default
+    // "<prefix>-N", one line, consequence badge — the system consent only
+    // ever appears when the folder has no access grant, and the offer to
+    // grant it lives one screen up.
     groupTarget?.let { group ->
-        ConfirmDialog(
-            title = stringResource(R.string.similarity_group_confirm_title, group.size),
-            message = stringResource(
-                R.string.similarity_group_confirm_message,
-                settings.similarityGroupFolderPrefix,
-            ),
+        val defaultName = groupFolderName ?: return@let
+        GroupFolderNameDialog(
+            count = group.size,
+            defaultName = defaultName,
             badge = stringResource(R.string.similarity_group_confirm_badge),
-            confirmLabel = stringResource(R.string.similarity_group_confirm_action),
-            destructive = false,
-            onConfirm = {
+            onConfirm = { name ->
                 groupTarget = null
-                onGroupFolder(group)
+                onGroupFolder(group, name)
             },
             onDismiss = { groupTarget = null },
         )
@@ -478,6 +510,167 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: Boo
                         ),
                         color = TextMuted,
                         fontSize = 13.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The gate before a folder move. The marker file makes the directory's *name*
+ * irrelevant to grouping, so the name is the one thing worth asking for: the
+ * field arrives prefilled with the default "<prefix>-N" (next free number) and
+ * fully selected, so accepting costs a tap and replacing it costs one
+ * keystroke. Refused names are the prefix setting's rules — blank, hidden, or
+ * carrying a separator — enforced here rather than at the provider, where the
+ * failure mode is a mysteriously renamed folder.
+ */
+@Composable
+private fun GroupFolderNameDialog(
+    count: Int,
+    defaultName: String,
+    badge: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by remember {
+        mutableStateOf(TextFieldValue(defaultName, selection = TextRange(0, defaultName.length)))
+    }
+    var error by remember { mutableStateOf<GroupFolders.PrefixError?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    fun submit() {
+        val name = value.text.trim()
+        val reason = GroupFolders.validate(name)
+        error = reason
+        if (reason == null) onConfirm(name)
+    }
+
+    AnimatedDialog(onDismiss = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = ThemeSurface,
+            border = BorderStroke(1.dp, ControlBorder),
+            shadowElevation = 0.dp,
+        ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(EmptySurface)
+                            .border(1.dp, ControlBorder, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CreateNewFolder,
+                            contentDescription = null,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        text = stringResource(R.string.similarity_group_confirm_title, count),
+                        color = TextPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.similarity_group_confirm_message_name),
+                    color = TextMuted,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AmoledBlack)
+                        .border(1.dp, Border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicTextField(
+                        value = value,
+                        onValueChange = {
+                            value = it
+                            error = null
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 16.sp),
+                        cursorBrush = SolidColor(TextPrimary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(focus),
+                    )
+                }
+
+                val currentError = error
+                if (currentError != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = when (currentError) {
+                            GroupFolders.PrefixError.TOO_LONG -> stringResource(
+                                R.string.similarity_group_prefix_too_long,
+                                40,
+                            )
+                            else -> stringResource(R.string.similarity_group_prefix_error)
+                        },
+                        color = DeleteRed,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = EmptySurface,
+                    border = BorderStroke(1.dp, Border),
+                ) {
+                    Text(
+                        text = badge,
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(24.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    DialogButton(
+                        label = stringResource(R.string.action_cancel),
+                        onClick = onDismiss,
+                        filled = false,
+                        destructive = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DialogButton(
+                        label = stringResource(R.string.similarity_group_confirm_action),
+                        onClick = { submit() },
+                        filled = true,
+                        destructive = false,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
