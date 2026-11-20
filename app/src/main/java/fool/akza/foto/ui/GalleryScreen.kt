@@ -1266,6 +1266,9 @@ fun GalleryScreen(
                 items = items,
                 folderName = folderName,
                 destinationDirPath = destination?.takeIf { it.isNotBlank() },
+                // The consent retry lands in the folder the first round
+                // already created; everything else must create a new one.
+                allowExisting = afterConsent,
                 treeGrant = treeGrant,
                 onProgress = { done -> busyDone = done },
             )
@@ -1289,6 +1292,10 @@ fun GalleryScreen(
         }
 
         val done = result.moved + result.copiedOnly
+        // The folder the photos actually went into — the requested name with
+        // its number advanced when it collided, so the toast never claims a
+        // folder that is not the one on disk.
+        val targetName = result.folderName ?: folderName
         if (done.isNotEmpty()) {
             // A grouped group is done with: the move itself wrote the group's
             // `.foto_grouping.jsonc` marker, so membership is the directory's
@@ -1296,11 +1303,11 @@ fun GalleryScreen(
             // similar photos can therefore join the folder instead of resurfacing.
             toastKey += 1
             toastMessage = if (result.copiedOnly.isEmpty()) {
-                UiText.Res(R.string.similarity_group_moved, listOf(done.size, folderName))
+                UiText.Res(R.string.similarity_group_moved, listOf(done.size, targetName))
             } else {
                 UiText.Res(
                     R.string.similarity_group_moved_partial,
-                    listOf(result.moved.size, done.size, folderName),
+                    listOf(result.moved.size, done.size, targetName),
                 )
             }
         } else if (result.failed.isNotEmpty()) {
@@ -1318,10 +1325,11 @@ fun GalleryScreen(
                 reload()
             } else {
                 // Retry only what was refused, into the folder the first round
-                // already moved part of the group into.
+                // already created — its actual name, not the requested one,
+                // in case a collision advanced the number.
                 pendingGroupMove = PendingGroupMove(
                     items = result.failed,
-                    folderName = folderName,
+                    folderName = targetName,
                     destination = destination,
                 )
                 consentLauncher.launch(
@@ -1664,12 +1672,16 @@ fun GalleryScreen(
     }
 
     // The default "<prefix>-N" the name dialog prefills: the next free number
-    // beside the group's best copy. A failed scan falls back to N=1 — the
-    // field is editable, so a wrong guess costs the user one keystroke.
-    val defaultGroupFolderName: suspend (SimilarityGroup) -> String = { group ->
+    // at the destination the user picked (the remembered one, or beside the
+    // best photo until a destination exists), so the pre-filled name is
+    // almost never the one that has to advance. A failed scan falls back to
+    // N=1 — the field is editable, and a residual collision advances the
+    // number at creation time.
+    val defaultGroupFolderName: suspend (SimilarityGroup, String) -> String = { group, destination ->
         val prefix = SettingsRepository.settings.value.similarityGroupFolderPrefix
+        val dir = destination.ifBlank { group.best.canonicalDirPath() }
         val number = try {
-            MediaRepository.nextGroupFolderNumber(context, group.best, prefix)
+            MediaRepository.nextGroupFolderNumber(context, dir, prefix)
         } catch (e: Exception) {
             AppLog.w("similarity: couldn't pick a group folder number", e)
             1

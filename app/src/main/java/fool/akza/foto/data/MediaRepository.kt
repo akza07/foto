@@ -98,6 +98,14 @@ data class GroupMoveResult(
      * launches it once and retries only [failed].
      */
     val consent: IntentSender? = null,
+    /**
+     * The folder that actually ended up owning the group — the requested name
+     * with its number advanced when it collided ("Group-1" taken → "Group-2").
+     * Null when nothing landed. Toasts and consent retries use this, never
+     * the requested name, or the user would be told a folder that is not the
+     * one their photos went into.
+     */
+    val folderName: String? = null,
 ) {
     val isComplete: Boolean get() = failed.isEmpty() && consent == null && copiedOnly.isEmpty()
 }
@@ -839,6 +847,12 @@ object MediaRepository {
          * group's best photo.
          */
         destinationDirPath: String? = null,
+        /**
+         * True for the consent retry: the folder the first round created
+         * already exists and the retry must fill it, not fork the group into
+         * a second one.
+         */
+        allowExisting: Boolean = false,
         treeGrant: Uri? = null,
         onProgress: (Int) -> Unit = {},
     ): GroupMoveResult = withContext(Dispatchers.IO) {
@@ -854,13 +868,6 @@ object MediaRepository {
         // default is the best item's parent, which is arbitrary when a group
         // spans directories — the destination exists to make it predictable.
         val dest = destinationDirPath?.trim('/')
-        val mediaStoreTarget = if (dest != null) {
-            if (dest.isBlank()) "$folderName/" else "$dest/$folderName/"
-        } else {
-            best.relativePath
-                ?.trimEnd('/')
-                ?.let { dir -> if (dir.isBlank()) "$folderName/" else "$dir/$folderName/" }
-        }
 
         // Directory documents, created once per parent kind (unique name if the
         // provider refuses the exact one). SAF items land under the best item's
@@ -875,17 +882,45 @@ object MediaRepository {
         var destTree: Uri? = null
         val grantRelPath = treeGrant?.let { treeUriToRelativePath(context, it.toString()) }
 
-        fun createDirUnder(parent: Uri): Uri? = runCatching {
-            createUniqueDocument(folderName) { name ->
-                runCatching {
-                    DocumentsContract.createDocument(
-                        context.contentResolver,
-                        parent,
-                        DocumentsContract.Document.MIME_TYPE_DIR,
-                        name,
+        /**
+         * Creates the group folder under [parent]. The parent is listed first,
+         * because `createDocument` silently auto-renames on some providers —
+         * a name is only "free" when the listing says so. A numbered name
+         * that is taken advances its number ("Group-1" → "Group-2") rather
+         * than growing a " (1)" twin; a custom name keeps the copy-suffix
+         * fallback. With [allowExisting] an existing same-named folder is
+         * reused — the consent retry's job is to fill the folder the first
+         * round created, not to fork the group.
+         */
+        suspend fun createDirUnder(parent: Uri): Uri? = runCatching {
+            val parentDocId = DocumentsContract.getDocumentId(parent)
+            val children = GroupFileIO.children(context, parent, parentDocId).orEmpty()
+            val takenNames = children.filter { it.isDirectory }.map { it.name }.toSet()
+
+            fun tryName(name: String): Uri? = runCatching {
+                DocumentsContract.createDocument(
+                    context.contentResolver,
+                    parent,
+                    DocumentsContract.Document.MIME_TYPE_DIR,
+                    name,
+                )
+            }.getOrNull()
+
+            if (allowExisting) {
+                children.firstOrNull { it.isDirectory && it.name == folderName }?.let { existing ->
+                    return@runCatching DocumentsContract.buildDocumentUriUsingTree(
+                        parent, existing.docId,
                     )
-                }.getOrNull()
+                }
             }
+            if (folderName !in takenNames) {
+                tryName(folderName)?.let { return@runCatching it }
+            }
+            val prefix = SettingsRepository.settings.value.similarityGroupFolderPrefix
+            for (candidate in GroupFolders.collisionCandidates(folderName, prefix, takenNames)) {
+                tryName(candidate)?.let { return@runCatching it }
+            }
+            null
         }.onFailure { e -> AppLog.w("similarity: couldn't create group folder", e) }
             .getOrNull()
 
@@ -969,6 +1004,25 @@ object MediaRepository {
                 }
                 grantDir = created
             }
+        }
+
+        // The folder's real name once the provider had its say: a numbered
+        // collision may have advanced it ("Group-1" taken → "Group-2").
+        // Everything downstream — the MediaStore fallback target, the result
+        // the toasts report, the consent retry — must agree on this name or
+        // the group splits into two folders.
+        fun dirNameOf(dir: Uri?): String? = dir?.let {
+            runCatching { DocumentsContract.getDocumentId(it) }.getOrNull()
+                ?.substringAfter(':')
+                ?.substringAfterLast('/')
+        }
+        val effectiveName = dirNameOf(safDir) ?: dirNameOf(grantDir) ?: folderName
+        val mediaStoreTarget = if (dest != null) {
+            if (dest.isBlank()) "$effectiveName/" else "$dest/$effectiveName/"
+        } else {
+            best.relativePath
+                ?.trimEnd('/')
+                ?.let { dir -> if (dir.isBlank()) "$effectiveName/" else "$dir/$effectiveName/" }
         }
 
         var processed = 0
@@ -1094,25 +1148,59 @@ object MediaRepository {
             copiedOnly = copiedOnly,
             failed = failed,
             consent = consent,
+            // The folder that actually owns the landed photos — the requested
+            // name with its number advanced when it collided.
+            folderName = if (landed.isNotEmpty()) effectiveName else null,
         )
     }
 
     /**
-     * The next free "<prefix>-N" number under [best]'s parent: one more than the
-     * highest existing sibling, 1 when none exist. Sibling names come from the
-     * provider rather than the library, so every existing group folder counts
-     * toward the next number and numbering never collides.
+     * The next free "<prefix>-N" number under [dirPath] (canonical, e.g.
+     * "Pictures"): one more than the highest existing sibling. Names come from
+     * the providers rather than the library, so every existing group folder
+     * counts toward the next number and the pre-filled default never
+     * collides. The MediaStore view covers ordinary folders; every granted
+     * tree containing [dirPath] is listed too, so SAF-only folders count as
+     * well. A null or root [dirPath] reports 1 — a root scan has no pattern
+     * to match, and the creation-time increment covers the miss.
      */
     suspend fun nextGroupFolderNumber(
         context: Context,
-        best: MediaItem,
+        dirPath: String?,
         prefix: String,
     ): Int = withContext(Dispatchers.IO) {
+        if (dirPath.isNullOrBlank()) return@withContext 1
         var max = 0
-        if (best.safTreeUri != null) {
+        runCatching {
+            val pattern = escapeLikePath("$dirPath/$prefix") + "%"
+            context.contentResolver.query(
+                MediaStore.Files.getContentUri("external"),
+                arrayOf(MediaStore.Files.FileColumns.RELATIVE_PATH),
+                "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'",
+                arrayOf(pattern),
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val dir = cursor.getString(0)?.trim('/') ?: continue
+                    max = maxOf(max, GroupFolders.folderNumber(dir.substringAfterLast('/'), prefix) ?: 0)
+                }
+            }
+        }.onFailure { e -> AppLog.w("similarity: couldn't list group folders", e) }
+
+        // SAF-only folders never show up in MediaStore: list the directory
+        // under every granted tree that contains it.
+        val trees = runCatching {
+            SettingsRepository.groupTreeUris() + SettingsRepository.settings.value.selectedTreeUris
+        }.getOrDefault(emptyList())
+        for (tree in trees) {
             runCatching {
-                val tree = Uri.parse(best.safTreeUri)
-                val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, best.bucketId)
+                val treeUri = Uri.parse(tree)
+                val rel = treeUriToRelativePath(context, tree)?.trim('/') ?: return@runCatching
+                if (rel.isNotBlank() && !dirPath.startsWith(rel, ignoreCase = true)) return@runCatching
+                val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val volume = treeDocId.substringBefore(":", "")
+                val docId = if (volume.isEmpty()) treeDocId else "$volume:$dirPath"
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
                 context.contentResolver.query(
                     children,
                     arrayOf(
@@ -1126,23 +1214,6 @@ object MediaRepository {
                     while (cursor.moveToNext()) {
                         if (cursor.getString(1) != DocumentsContract.Document.MIME_TYPE_DIR) continue
                         max = maxOf(max, GroupFolders.folderNumber(cursor.getString(0) ?: "", prefix) ?: 0)
-                    }
-                }
-            }.onFailure { e -> AppLog.w("similarity: couldn't list group folders", e) }
-        } else {
-            runCatching {
-                val parent = best.relativePath.orEmpty()
-                val pattern = escapeLikePath(parent + prefix) + "%"
-                context.contentResolver.query(
-                    MediaStore.Files.getContentUri("external"),
-                    arrayOf(MediaStore.Files.FileColumns.RELATIVE_PATH),
-                    "${MediaStore.Files.FileColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'",
-                    arrayOf(pattern),
-                    null,
-                )?.use { cursor ->
-                    while (cursor.moveToNext()) {
-                        val dir = cursor.getString(0)?.trim('/') ?: continue
-                        max = maxOf(max, GroupFolders.folderNumber(dir.substringAfterLast('/'), prefix) ?: 0)
                     }
                 }
             }.onFailure { e -> AppLog.w("similarity: couldn't list group folders", e) }

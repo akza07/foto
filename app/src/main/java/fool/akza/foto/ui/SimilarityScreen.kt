@@ -156,8 +156,13 @@ internal fun SimilarityScreen(
      * Both are the user's choices, never defaulted here.
      */
     onGroupFolder: (SimilarityGroup, String, String) -> Unit,
-    /** The default "<prefix>-N" name for the move dialog, computed off-screen. */
-    onRequestGroupFolderName: suspend (SimilarityGroup) -> String,
+    /**
+     * The default "<prefix>-N" name for the move dialog at a given
+     * destination, computed off-screen from the providers' own listings, so
+     * the pre-filled number is the next free one where the folder will
+     * actually go.
+     */
+    onRequestGroupFolderName: suspend (SimilarityGroup, String) -> String,
     /** The remembered destination directory ("" = beside the best photo). */
     destinationDirPath: String = "",
     onAddToGroup: (SimilarityGroup, GroupedSection) -> Unit,
@@ -215,15 +220,18 @@ internal fun SimilarityScreen(
             .toList()
     }
 
-    // The default name needs a folder scan (highest existing N), so it is
-    // requested off-screen the moment the dialog target is set. A failed scan
-    // falls back to "<prefix>-1" — naming, not truth, is what it provides.
+    // The default name needs a folder scan (highest existing N at the
+    // remembered destination), so it is requested off-screen the moment the
+    // dialog target is set. A failed scan falls back to "<prefix>-1" —
+    // naming, not truth, is what it provides.
     LaunchedEffect(groupTarget) {
         val target = groupTarget ?: run {
             groupFolderName = null
             return@LaunchedEffect
         }
-        groupFolderName = runCatching { onRequestGroupFolderName(target) }.getOrNull()
+        groupFolderName = runCatching {
+            onRequestGroupFolderName(target, destinationDirPath)
+        }.getOrNull()
             ?: GroupFolders.folderName(settings.similarityGroupFolderPrefix, 1)
     }
 
@@ -411,6 +419,7 @@ internal fun SimilarityScreen(
             defaultName = defaultName,
             initialDestination = destinationDirPath,
             directories = directoryOptions,
+            requestFolderName = { destination -> onRequestGroupFolderName(group, destination) },
             badge = stringResource(R.string.similarity_group_confirm_badge),
             onConfirm = { name, destination ->
                 groupTarget = null
@@ -576,6 +585,8 @@ private fun GroupFolderNameDialog(
     defaultName: String,
     initialDestination: String,
     directories: List<DirectoryOption>,
+    /** The next free "<prefix>-N" at a destination, for pristine re-picks. */
+    requestFolderName: suspend (String) -> String,
     badge: String,
     onConfirm: (name: String, destination: String) -> Unit,
     onDismiss: () -> Unit,
@@ -586,10 +597,22 @@ private fun GroupFolderNameDialog(
     var error by remember { mutableStateOf<GroupFolders.PrefixError?>(null) }
     var destination by remember { mutableStateOf(initialDestination) }
     var showPicker by remember { mutableStateOf(false) }
+    // The name is "pristine" until the user types in it. While it is, a
+    // destination change re-picks the next free number for that destination;
+    // once typed, the name is the user's and a collision at creation time
+    // advances the number instead.
+    var pristine by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
     val pickDescription =
         stringResource(R.string.similarity_group_destination_row_description)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(destination) {
+        if (destination == initialDestination || !pristine) return@LaunchedEffect
+        val next = runCatching { requestFolderName(destination) }.getOrNull()
+            ?: return@LaunchedEffect
+        if (!pristine) return@LaunchedEffect
+        value = TextFieldValue(next, selection = TextRange(0, next.length))
+    }
 
     fun submit() {
         val name = value.text.trim()
@@ -709,6 +732,9 @@ private fun GroupFolderNameDialog(
                         onValueChange = {
                             value = it
                             error = null
+                            // Typing makes the name the user's; destination
+                            // changes no longer re-pick the number for it.
+                            pristine = false
                         },
                         singleLine = true,
                         textStyle = TextStyle(color = TextPrimary, fontSize = 16.sp),

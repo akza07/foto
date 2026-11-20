@@ -97,4 +97,41 @@ class GroupFoldersTest {
         // next free one can only move further away — it never collides.
         assertEquals(3, GroupFolders.folderNumber("Group-3x", "Group"))
     }
+
+    @Test
+    fun `a taken numbered name advances the number`() {
+        val names = GroupFolders.collisionCandidates("Group-1", "Group", setOf("Group-1"))
+        assertEquals("Group-2", names.first())
+        assertEquals("Group-3", names[1])
+    }
+
+    @Test
+    fun `candidates skip every taken number`() {
+        val names = GroupFolders.collisionCandidates(
+            "Group-1",
+            "Group",
+            setOf("Group-1", "Group-2", "Group-4"),
+        )
+        assertEquals(listOf("Group-3", "Group-5", "Group-6"), names.take(3))
+    }
+
+    @Test
+    fun `a custom name falls back to copy suffixes`() {
+        val names = GroupFolders.collisionCandidates("Trip", "Group", setOf("Trip"))
+        assertEquals("Trip (1)", names.first())
+        assertEquals("Trip (2)", names[1])
+    }
+
+    @Test
+    fun `a numbered name that is not the prefix is custom`() {
+        // "Foo-1" typed with prefix "Group" must not silently become "Foo-2".
+        val names = GroupFolders.collisionCandidates("Foo-1", "Group", setOf("Foo-1"))
+        assertEquals("Foo-1 (1)", names.first())
+    }
+
+    @Test
+    fun `candidates respect the limit`() {
+        val names = GroupFolders.collisionCandidates("Group-1", "Group", setOf("Group-1"), limit = 2)
+        assertEquals(listOf("Group-2", "Group-3"), names)
+    }
 }

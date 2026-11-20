@@ -45,4 +45,28 @@ object GroupFolders {
         if (!rest.startsWith("-")) return null
         return rest.drop(1).takeWhile { it.isDigit() }.toIntOrNull()
     }
+
+    /**
+     * Names to try when [requested] is taken. A numbered "<prefix>-N" advances
+     * the number ("Group-1" → "Group-2" → "Group-3") — the numbering is the
+     * whole point of a numbered folder, and a " (1)" twin reads like a
+     * mistake. Anything else keeps the copy-suffix fallback, and a name that
+     * merely looks numbered but does not follow [prefix] ("Foo-1" with prefix
+     * "Group") is treated as custom. Names already in [existing] are skipped,
+     * so the first candidate is usually the one that lands.
+     */
+    fun collisionCandidates(
+        requested: String,
+        prefix: String,
+        existing: Set<String>,
+        limit: Int = 99,
+    ): List<String> {
+        val number = folderNumber(requested, prefix)
+        val candidates = if (number == null) {
+            (1..limit).map { "$requested ($it)" }
+        } else {
+            (number + 1 until number + 1 + limit).map { folderName(prefix, it) }
+        }
+        return candidates.filterNot { it in existing }
+    }
 }
