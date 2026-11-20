@@ -575,4 +575,32 @@
     <string name="similarity_group_failed">Couldn\'t move the group</string>
     <string name="similarity_group_canceled">Grouping canceled</string>
     <string name="similarity_not_similar_done">Left out of similar photos</string>
+    <plurals name="similarity_merge_title_single">
+        <item quantity="one">%1$d photo matches “%2$s”</item>
+        <item quantity="other">%1$d photos match “%2$s”</item>
+    </plurals>
+    <plurals name="similarity_merge_title_groups">
+        <item quantity="one">%1$d photo matches %2$s</item>
+        <item quantity="other">%1$d photos match %2$s</item>
+    </plurals>
+    <plurals name="similarity_merge_seam">
+        <item quantity="one">would join %1$s · %2$d photo</item>
+        <item quantity="other">would join %1$s · %2$d photos</item>
+    </plurals>
+    <string name="similarity_action_add_to_group">Add to %1$s</string>
+    <plurals name="similarity_add_group_description">
+        <item quantity="one">Add %1$d photo to the group folder %2$s. Asks for confirmation first.</item>
+        <item quantity="other">Add %1$d photos to the group folder %2$s. Asks for confirmation first.</item>
+    </plurals>
+    <string name="similarity_new_photo_description">New photo %1$s, %2$d%% match, would be added to %3$s.</string>
+    <string name="similarity_new_photo_groups_description">New photo %1$s, %2$d%% match, could join %3$s.</string>
+    <string name="similarity_group_member_best_thumb_description">Photo %1$d of %2$d, %3$s. In group %4$s, best copy.</string>
+    <string name="similarity_group_member_thumb_description">Photo %1$d of %2$d, %3$s. In group %4$s.</string>
+    <string name="similarity_not_similar_new_description">Leave these new photos out of similar photos and keep the group as it is</string>
+    <plurals name="similarity_add_confirm_title">
+        <item quantity="one">Add %1$d photo to “%2$s”?</item>
+        <item quantity="other">Add %1$d photos to “%2$s”?</item>
+    </plurals>
+    <string name="similarity_add_confirm_message">The photos join the group folder %1$s.</string>
+    <string name="similarity_add_confirm_action">Add to %1$s</string>
 </resources>

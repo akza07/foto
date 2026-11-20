@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -75,8 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
-import fool.akza.foto.data.canonicalDirPath
-import fool.akza.foto.data.isGroupedDir
+import fool.akza.foto.data.similarity.GroupedSection
 import fool.akza.foto.data.similarity.SimilarityGroup
 import fool.akza.foto.data.similarity.SimilarityIndex
 import fool.akza.foto.data.similarity.SimilarityIndexer
@@ -94,6 +94,12 @@ import fool.akza.foto.ui.theme.TextPrimary
 
 private val SimilarityCardShape = RoundedCornerShape(16.dp)
 private val SimilarityTileShape = RoundedCornerShape(12.dp)
+
+/** A pending "Add to group" tap: the card, and the folder it would join. */
+private data class PendingSimilarityAdd(
+    val group: SimilarityGroup,
+    val section: GroupedSection,
+)
 
 /**
  * What the Albums smart tile needs to know. `groupCount == null` means the index
@@ -130,6 +136,7 @@ internal fun SimilarityScreen(
     onOpen: (List<MediaItem>, Int) -> Unit,
     onKeepBest: (SimilarityGroup) -> Unit,
     onGroupFolder: (SimilarityGroup) -> Unit,
+    onAddToGroup: (SimilarityGroup, GroupedSection) -> Unit,
     onNotSimilar: (SimilarityGroup) -> Unit,
     onOpenSettings: () -> Unit,
     onThumbPositioned: (Uri, Rect) -> Unit,
@@ -149,6 +156,9 @@ internal fun SimilarityScreen(
     // app's own card — one line, consequence badge — and nothing else stands
     // between the tap and the move (a granted folder needs no system prompt).
     var groupTarget by remember { mutableStateOf<SimilarityGroup?>(null) }
+    // Growing an existing group: the card can target more than one folder, so
+    // the pending request carries the section that was tapped.
+    var addTarget by remember { mutableStateOf<PendingSimilarityAdd?>(null) }
 
     val algorithm = settings.similarityAlgorithm
     val sensitivity = settings.similaritySensitivity
@@ -159,20 +169,21 @@ internal fun SimilarityScreen(
         indexGeneration,
         algorithm,
         sensitivity,
-        settings.similarityGroupFolderPrefix,
         items,
         indexingEnabled,
     ) {
         snapshot = if (!indexingEnabled) {
             SimilaritySnapshot(emptyList(), 0)
         } else {
-            // The same prefix filter the indexer applies: grouped photos stay
-            // in the gallery but must never come back as candidates here — the
-            // exclusion store only covers the app's own moves, not photos a
-            // file manager already filed into a "<prefix>-N" folder.
-            val prefix = settings.similarityGroupFolderPrefix
-            val candidates = items.filterNot { isGroupedDir(it.canonicalDirPath(), prefix) }
-            SimilarityIndex.snapshot(context, candidates, algorithm, sensitivity)
+            // Every indexed photo goes in, grouped ones included: a marked
+            // group's hashes are what lets a new copy of the same shot be
+            // matched to it and offered as a merge. The snapshot itself drops
+            // the groups' members from the cleanup cards (and sections them
+            // under the merge proposal) using the marker cache, so this screen
+            // never stats a folder. Prefix-named folders from before markers
+            // existed have no cache entry and resurface once — the accepted
+            // no-migration noise.
+            SimilarityIndex.snapshot(context, items, algorithm, sensitivity)
         }
     }
 
@@ -246,17 +257,37 @@ internal fun SimilarityScreen(
                     )
                 }
 
-                else -> itemsIndexed(loaded.groups) { index, group ->
-                    SimilarityGroupCard(
-                        group = group,
-                        groupIndex = index + 1,
-                        onOpen = onOpen,
-                        onKeepBest = { keepTarget = group },
-                        onGroupFolder = { groupTarget = group },
-                        onNotSimilar = { onNotSimilar(group) },
-                        onThumbPositioned = onThumbPositioned,
-                        onThumbDisposed = onThumbDisposed,
-                    )
+                else -> itemsIndexed(
+                    items = loaded.groups,
+                    // Stable identity: the card's target folders outlive the new
+                    // photos (an add rewrites the list), so the first section's
+                    // directory is the better key when there is one.
+                    key = { _, group ->
+                        group.groupedSections.firstOrNull()?.dirPath
+                            ?: group.items.first().uri.toString()
+                    },
+                ) { index, group ->
+                    if (group.groupedSections.isEmpty()) {
+                        SimilarityGroupCard(
+                            group = group,
+                            groupIndex = index + 1,
+                            onOpen = onOpen,
+                            onKeepBest = { keepTarget = group },
+                            onGroupFolder = { groupTarget = group },
+                            onNotSimilar = { onNotSimilar(group) },
+                            onThumbPositioned = onThumbPositioned,
+                            onThumbDisposed = onThumbDisposed,
+                        )
+                    } else {
+                        MergedGroupCard(
+                            group = group,
+                            onOpen = onOpen,
+                            onAddToGroup = { section -> addTarget = PendingSimilarityAdd(group, section) },
+                            onNotSimilar = { onNotSimilar(group) },
+                            onThumbPositioned = onThumbPositioned,
+                            onThumbDisposed = onThumbDisposed,
+                        )
+                    }
                 }
             }
 
@@ -321,6 +352,36 @@ internal fun SimilarityScreen(
                 onGroupFolder(group)
             },
             onDismiss = { groupTarget = null },
+        )
+    }
+
+    // Joining an existing group moves the new photos and rewrites that group's
+    // snapshot, so it gets the same one-line gate as creating a folder — but it
+    // names the folder that is about to absorb them.
+    addTarget?.let { pending ->
+        val count = pending.group.size
+        ConfirmDialog(
+            title = pluralStringResource(
+                R.plurals.similarity_add_confirm_title,
+                count,
+                count,
+                pending.section.dirName,
+            ),
+            message = stringResource(
+                R.string.similarity_add_confirm_message,
+                pending.section.dirName,
+            ),
+            badge = stringResource(R.string.similarity_group_confirm_badge),
+            confirmLabel = stringResource(
+                R.string.similarity_add_confirm_action,
+                pending.section.dirName,
+            ),
+            destructive = false,
+            onConfirm = {
+                addTarget = null
+                onAddToGroup(pending.group, pending.section)
+            },
+            onDismiss = { addTarget = null },
         )
     }
 }
@@ -467,26 +528,7 @@ private fun SimilarityGroupCard(
                 )
                 // Filled chip, not just muted text: the closest match is the
                 // reason this group exists and should read at a glance.
-                val matchDescription = stringResource(
-                    R.string.similarity_match_description,
-                    group.matchPercent,
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = EmptySurface,
-                    border = BorderStroke(1.dp, ControlBorder),
-                    modifier = Modifier.semantics {
-                        contentDescription = matchDescription
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.similarity_match_chip, group.matchPercent),
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    )
-                }
+                MatchChip(group.matchPercent)
             }
 
             Spacer(Modifier.height(6.dp))
@@ -566,6 +608,263 @@ private fun SimilarityGroupCard(
 
 private enum class GroupActionStyle { DESTRUCTIVE, PRIMARY, NEUTRAL }
 
+/**
+ * A merge proposal (plan §3, rule 3): new photos that look like the members of
+ * one or more existing group folders.
+ *
+ * The card reads top to bottom as the consequence it is offering — the new
+ * copies, then a labeled seam per target group, then that group's current
+ * members. "Keep best" is deliberately absent: deleting curated members would
+ * contradict what the folder means. "Not similar" still applies, and it only
+ * writes a verdict for the new photos.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MergedGroupCard(
+    group: SimilarityGroup,
+    onOpen: (List<MediaItem>, Int) -> Unit,
+    onAddToGroup: (GroupedSection) -> Unit,
+    onNotSimilar: () -> Unit,
+    onThumbPositioned: (Uri, Rect) -> Unit,
+    onThumbDisposed: (Uri) -> Unit,
+) {
+    val newCount = group.size
+    val sections = group.groupedSections
+    val single = sections.singleOrNull()
+    val title = if (single != null) {
+        pluralStringResource(
+            R.plurals.similarity_merge_title_single,
+            newCount,
+            newCount,
+            single.dirName,
+        )
+    } else {
+        pluralStringResource(
+            R.plurals.similarity_merge_title_groups,
+            newCount,
+            newCount,
+            pluralStringResource(R.plurals.similarity_group_count, sections.size, sections.size),
+        )
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = SimilarityCardShape,
+        color = ThemeSurface,
+        border = BorderStroke(1.dp, ControlBorder),
+        shadowElevation = 0.dp,
+    ) {
+        Column(modifier = Modifier.padding(vertical = 16.dp)) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    // Same folder glyph as a cleanup card: this one also ends in
+                    // photos being filed together, just into an existing folder.
+                    imageVector = Icons.Outlined.FolderCopy,
+                    contentDescription = null,
+                    tint = TextMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = title,
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                MatchChip(group.matchPercent)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // The new copies, on the plain card: no Best badge, because the
+            // group already has one and this section is the part being offered,
+            // not the part being kept.
+            FlowRow(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                group.items.forEachIndexed { index, item ->
+                    val name = item.displayName ?: stringResource(R.string.similarity_unnamed_photo)
+                    GroupThumb(
+                        item = item,
+                        isBest = false,
+                        position = index + 1,
+                        total = newCount,
+                        onClick = { onOpen(group.items, index) },
+                        onThumbPositioned = onThumbPositioned,
+                        onThumbDisposed = onThumbDisposed,
+                        description = if (single != null) {
+                            stringResource(
+                                R.string.similarity_new_photo_description,
+                                name,
+                                group.matchPercent,
+                                single.dirName,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.similarity_new_photo_groups_description,
+                                name,
+                                group.matchPercent,
+                                pluralStringResource(
+                                    R.plurals.similarity_group_count,
+                                    sections.size,
+                                    sections.size,
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+
+            // One seam and one existing-member section per target group: the
+            // card can stand for more than one folder, and each Add action
+            // below belongs to exactly one of them.
+            sections.forEach { section ->
+                Spacer(Modifier.height(16.dp))
+                MergeSeam(section)
+                Spacer(Modifier.height(12.dp))
+                FlowRow(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    section.items.forEachIndexed { index, item ->
+                        val name = item.displayName
+                            ?: stringResource(R.string.similarity_unnamed_photo)
+                        GroupThumb(
+                            item = item,
+                            isBest = index == 0,
+                            position = index + 1,
+                            total = section.items.size,
+                            onClick = { onOpen(section.items, index) },
+                            onThumbPositioned = onThumbPositioned,
+                            onThumbDisposed = onThumbDisposed,
+                            // Surface fill + border + seam: the existing members
+                            // read as a group that is already filed, not as more
+                            // candidates to sort.
+                            surface = true,
+                            description = stringResource(
+                                if (index == 0) {
+                                    R.string.similarity_group_member_best_thumb_description
+                                } else {
+                                    R.string.similarity_group_member_thumb_description
+                                },
+                                index + 1,
+                                section.items.size,
+                                name,
+                                section.dirName,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = Border)
+            Spacer(Modifier.height(12.dp))
+
+            // Wrapping, not scrolling: the actions grow with the number of
+            // target groups instead of hiding behind a horizontal swipe.
+            FlowRow(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                sections.forEach { section ->
+                    GroupAction(
+                        text = stringResource(
+                            R.string.similarity_action_add_to_group,
+                            section.dirName,
+                        ),
+                        icon = Icons.Outlined.ArrowDownward,
+                        style = GroupActionStyle.PRIMARY,
+                        description = pluralStringResource(
+                            R.plurals.similarity_add_group_description,
+                            newCount,
+                            newCount,
+                            section.dirName,
+                        ),
+                        onClick = { onAddToGroup(section) },
+                        expand = false,
+                    )
+                }
+                GroupAction(
+                    text = stringResource(R.string.similarity_action_not_similar),
+                    icon = Icons.Outlined.VisibilityOff,
+                    style = GroupActionStyle.NEUTRAL,
+                    description = stringResource(R.string.similarity_not_similar_new_description),
+                    onClick = onNotSimilar,
+                    expand = false,
+                )
+            }
+        }
+    }
+}
+
+/** The match chip both card kinds share: one filled read of the closest pair. */
+@Composable
+private fun MatchChip(matchPercent: Int) {
+    val matchDescription = stringResource(R.string.similarity_match_description, matchPercent)
+    Surface(
+        shape = CircleShape,
+        color = EmptySurface,
+        border = BorderStroke(1.dp, ControlBorder),
+        modifier = Modifier.semantics {
+            contentDescription = matchDescription
+        },
+    ) {
+        Text(
+            text = stringResource(R.string.similarity_match_chip, matchPercent),
+            color = TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+        )
+    }
+}
+
+/**
+ * The split between the new photos and one target group, inside the card.
+ *
+ * A rule either side of an arrow and a sentence: the folder that would absorb
+ * the copies is named in words, so the separation never depends on a tint.
+ */
+@Composable
+private fun MergeSeam(section: GroupedSection) {
+    Row(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HorizontalDivider(modifier = Modifier.weight(1f), color = Border)
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Outlined.ArrowDownward,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = pluralStringResource(
+                R.plurals.similarity_merge_seam,
+                section.items.size,
+                section.dirName,
+                section.items.size,
+            ),
+            color = TextMuted,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.width(8.dp))
+        HorizontalDivider(modifier = Modifier.weight(1f), color = Border)
+    }
+}
+
 @Composable
 private fun GroupThumb(
     item: MediaItem,
@@ -575,6 +874,10 @@ private fun GroupThumb(
     onClick: () -> Unit,
     onThumbPositioned: (Uri, Rect) -> Unit,
     onThumbDisposed: (Uri) -> Unit,
+    /** Drawn on the raised surface instead of the card: existing group members. */
+    surface: Boolean = false,
+    /** Overrides the pure-candidate spoken description; null keeps that recipe. */
+    description: String? = null,
 ) {
     // Bounds are kept out of state: a scroll frame must not recompose every
     // thumb just to update a rect the viewer reads once on open.
@@ -582,7 +885,7 @@ private fun GroupThumb(
         onDispose { onThumbDisposed(item.uri) }
     }
     val name = item.displayName ?: stringResource(R.string.similarity_unnamed_photo)
-    val description = stringResource(
+    val spoken = description ?: stringResource(
         if (isBest) R.string.similarity_best_thumb_description
         else R.string.similarity_thumb_description,
         position,
@@ -598,17 +901,30 @@ private fun GroupThumb(
                 .size(GroupThumbSize)
                 .clip(RoundedCornerShape(10.dp))
                 .border(1.dp, ControlBorder, RoundedCornerShape(10.dp))
-                .background(AmoledBlack)
+                .background(if (surface) EmptySurface else AmoledBlack)
                 // Default indication: a visible press state, which the previous
                 // `indication = null` suppressed entirely.
                 .clickable(role = Role.Button, onClick = onClick)
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) onThumbPositioned(item.uri, coords.boundsInWindow())
                 }
-                .semantics { contentDescription = description },
+                .semantics { contentDescription = spoken },
             contentAlignment = Alignment.Center,
         ) {
-            Thumb(item = item, modifier = Modifier.fillMaxSize())
+            Thumb(
+                item = item,
+                modifier = if (surface) {
+                    // A mat of EmptySurface around the photo: the existing
+                    // members sit on the raised surface, so the split from the
+                    // new copies shows and is not only spoken.
+                    Modifier
+                        .fillMaxSize()
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                } else {
+                    Modifier.fillMaxSize()
+                },
+            )
             if (isBest) {
                 Row(
                     modifier = Modifier
@@ -665,6 +981,8 @@ private fun GroupAction(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** False lets the pill wrap at its own width inside a `FlowRow`. */
+    expand: Boolean = true,
 ) {
     val foreground = when (style) {
         GroupActionStyle.DESTRUCTIVE -> DeleteRed
@@ -691,13 +1009,17 @@ private fun GroupAction(
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
     ) {
-        // Centred content: the actions share one row at equal widths, so the
-        // icon + label sit in the middle of each share instead of clinging to
-        // the left edge the way a wrapped pill would.
+        // Centred content: in a row the actions share equal widths, so the icon
+        // + label sit in the middle of each share; when wrapping they keep a
+        // symmetric inset instead, the way a standalone pill reads.
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
+            modifier = if (expand) {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp)
+            } else {
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            },
             contentAlignment = Alignment.Center,
         ) {
             Row(
