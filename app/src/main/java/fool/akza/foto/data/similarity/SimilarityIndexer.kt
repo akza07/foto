@@ -48,10 +48,13 @@ object SimilarityIndexer {
 
     /**
      * Photos hashed at once. The work per photo is one sampled decode plus a
-     * 32×32 DCT, so this tracks the core count and stops short of starving the
-     * grid's own image loader.
+     * 32×32 DCT, so this tracks roughly half the core count — capped at 4 and
+     * never below 2 — and deliberately leaves the other half of the machine to
+     * the UI thread and the grid's own thumbnail decoder, which also runs on
+     * Dispatchers.IO.
      */
-    private val MaxParallelism = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+    private val MaxParallelism =
+        (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
 
     private const val WriteBatchSize = 64
     private const val ProgressPublishMs = 100L
@@ -199,6 +202,20 @@ object SimilarityIndexer {
     }
 
     /**
+     * One library item bucketed by its owning group directory during a marker
+     * refresh, with the member-row fields derived once in the single items pass.
+     * [addedAt] is deliberately absent: it still has to be carried over from the
+     * existing rows per directory, so it is filled during assembly.
+     */
+    private data class GroupMemberCandidate(
+        /** The item's own canonical directory, for the exact membership predicate. */
+        val dir: String,
+        val uri: String,
+        val path: String,
+        val relPath: String,
+    )
+
+    /**
      * Re-derives the member rows of every known group directory this pass touched.
      *
      * Conservative by design. Only directories already known to be groups (a
@@ -245,6 +262,28 @@ object SimilarityIndexer {
         if (dirty.isEmpty()) return
 
         val now = System.currentTimeMillis()
+        // Pre-bucket the library once instead of scanning every item for every
+        // dirty directory (the old loop was O(dirty × items), which goes
+        // quadratic as groups accumulate). Each item's owner is resolved once
+        // through the same memoized `ownerOf` as before, and the member-row
+        // fields are derived here so the per-directory assembly below only walks
+        // that directory's own members. Iterating items once also keeps each
+        // bucket in library order, which is the order the old per-item scan
+        // appended rows in.
+        val byOwner = HashMap<String, MutableList<GroupMemberCandidate>>()
+        for (item in items) {
+            if (item.isVideo) continue
+            val dir = item.canonicalDirPath() ?: continue
+            val owner = ownerOf(dir) ?: continue
+            val path = item.canonicalPath() ?: continue
+            byOwner.getOrPut(owner) { ArrayList() } += GroupMemberCandidate(
+                dir = dir,
+                uri = item.uri.toString(),
+                path = path,
+                relPath = item.displayName ?: path.substringAfterLast('/'),
+            )
+        }
+
         // Sorted so a pass writes rows in the same order every time.
         for (dirPath in dirty.sorted()) {
             // A marked directory without a registry row (companion app created
@@ -261,19 +300,17 @@ object SimilarityIndexer {
 
             val members = ArrayList<SimilarityStore.MemberEntry>()
             val kept = HashSet<Pair<String, String>>()
-            for (item in items) {
-                if (item.isVideo) continue
-                val dir = item.canonicalDirPath() ?: continue
-                if (dir != dirPath && !dir.startsWith("$dirPath/")) continue
-                // A nested marker owns its subtree; those rows belong to it.
-                if (ownerOf(dir) != dirPath) continue
-                val path = item.canonicalPath() ?: continue
-                val key = item.uri.toString() to path
+            for (candidate in byOwner[dirPath].orEmpty()) {
+                // Bucketing already guarantees `ownerOf(dir) == dirPath`; the
+                // prefix half of the membership predicate is kept verbatim so a
+                // weirdly-spelled path is excluded exactly as before.
+                if (candidate.dir != dirPath && !candidate.dir.startsWith("$dirPath/")) continue
+                val key = candidate.uri to candidate.path
                 kept += key
                 members += SimilarityStore.MemberEntry(
-                    uri = key.first,
-                    path = path,
-                    relPath = item.displayName ?: path.substringAfterLast('/'),
+                    uri = candidate.uri,
+                    path = candidate.path,
+                    relPath = candidate.relPath,
                     addedAt = addedAt[key] ?: now,
                 )
             }

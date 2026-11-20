@@ -94,9 +94,31 @@ internal object SimilarityGrouping {
      */
     const val MaxComparisons = 4_000_000
 
+    /**
+     * Cancellation/progress cadence inside a large bucket: the hook fires once
+     * per outer chunk and once every [ProgressCheckEveryComparisons] real
+     * comparisons. 64k comparisons is a fraction of a typical bucket pass (and
+     * far under the ~50 ms cancellation target), so the check is cheap relative
+     * to the inner hamming loop it guards.
+     */
+    private const val ProgressCheckEveryComparisons = 1 shl 16 // 65536
+
+    /**
+     * Groups [candidates] into duplicate sets.
+     *
+     * [onProgress] is an optional plain-lambda hook, invoked with the current
+     * comparison count at chunk boundaries and every
+     * [ProgressCheckEveryComparisons] comparisons inside the nested bucket loop,
+     * so a caller can cooperate with coroutine cancellation. It is deliberately
+     * NOT a suspend function: keeping [group] framework-free lets the unit tests
+     * call it from plain JVM functions, and the caller passes whatever check it
+     * needs (`{ currentCoroutineContext().ensureActive() }`) at the one call
+     * site. Default null keeps existing test call sites untouched.
+     */
     fun group(
         candidates: List<SimilarityCandidate>,
         maxDistance: Int,
+        onProgress: ((Int) -> Unit)? = null,
     ): GroupingResult {
         if (candidates.size < 2) return GroupingResult(emptyList())
         val threshold = maxDistance.coerceIn(0, PerceptualHash.BITS)
@@ -114,6 +136,7 @@ internal object SimilarityGrouping {
         var truncated = false
 
         outer@ for (chunk in 0 until chunkCount) {
+            onProgress?.invoke(comparisons)
             val bits = if (chunk == chunkCount - 1) bucketBits else chunkBits
             val shift = chunk * chunkBits
             val mask = if (bits >= 64) -1L else (1L shl bits) - 1L
@@ -139,6 +162,9 @@ internal object SimilarityGrouping {
                             break@outer
                         }
                         comparisons++
+                        if ((comparisons and (ProgressCheckEveryComparisons - 1)) == 0) {
+                            onProgress?.invoke(comparisons)
+                        }
                         val distance = PerceptualHash.hamming(
                             items[left].hash,
                             items[right].hash,
