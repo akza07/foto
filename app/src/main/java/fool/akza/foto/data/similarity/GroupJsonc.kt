@@ -10,7 +10,8 @@ import java.time.format.DateTimeFormatter
 /**
  * The two filesystem-backed grouping files: `.foto_grouping.jsonc` (a group's
  * snapshot) and `.foto_rejections.jsonc` (a granted tree's verdict ledger).
- * See `plan/file-backed-similarity-grouping.md` §4 for the contract.
+ * The contract is `docs/grouping-spec.md`; `docs/similarity-grouping.md` covers
+ * how Foto uses the files.
  *
  * Pure Kotlin on purpose. The data layer, the sync engine and JVM unit tests
  * all read and write these files, and none of them should need a Context —

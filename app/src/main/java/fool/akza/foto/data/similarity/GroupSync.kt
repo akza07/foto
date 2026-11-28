@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Manual + hook-triggered reconciliation of the file-backed grouping state
- * (`plan/file-backed-similarity-grouping.md` §8).
+ * (see `docs/similarity-grouping.md` §6).
  *
  * The filesystem is the truth: a directory containing
  * [GroupFileIO.MarkerFileName] is a group, and its members are the media files
