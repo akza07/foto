@@ -430,10 +430,6 @@
         <item quantity="one">Moving %1$d item…</item>
         <item quantity="other">Moving %1$d items…</item>
     </plurals>
-    <plurals name="similarity_group_moving">
-        <item quantity="one">Moving %1$d photo into a group folder…</item>
-        <item quantity="other">Moving %1$d photos into a group folder…</item>
-    </plurals>
     <string name="share_preparing">Removing metadata…</string>
     <string name="share_metadata_failed">Couldn\'t prepare a photo without metadata. Nothing was shared.</string>
     <plurals name="delete_confirm_count">
@@ -518,7 +514,7 @@
         <item quantity="other">%1$d photos you have already sorted out.</item>
     </plurals>
     <string name="similarity_excluded_confirm_title">Include them again?</string>
-    <string name="similarity_excluded_confirm_message">Groups you renamed or cleaned up will start appearing in similar photos again. The records Foto keeps in your photo folders are cleared too.</string>
+    <string name="similarity_excluded_confirm_message">Photos you marked as not similar will start appearing in similar photos again.</string>
     <string name="similarity_tile_label">Similar photos</string>
     <string name="similarity_tile_scanning">Scanning…</string>
     <string name="similarity_tile_none">None found</string>
@@ -546,114 +542,14 @@
     <string name="similarity_best_thumb_description">Photo %1$d of %2$d, %3$s. Best copy — kept when you clean up this group.</string>
     <string name="similarity_thumb_description">Photo %1$d of %2$d, %3$s. Duplicate.</string>
     <string name="similarity_keep_best_description">Delete %1$d duplicate photos and keep the best copy. Asks for confirmation first.</string>
-    <string name="similarity_group_folder_description">Move every photo in this group into one folder so it stops appearing as similar</string>
     <string name="similarity_not_similar_description">Hide this whole group from similar photos and leave the files untouched</string>
     <string name="similarity_truncated">The list was capped for speed; some groups may be missing.</string>
     <string name="similarity_privacy_note">Fingerprints are computed and stored only on this device.</string>
     <string name="similarity_action_keep_best">Keep best</string>
-    <string name="similarity_group_confirm_action">Move &amp; group</string>
-    <string name="similarity_action_group">Group</string>
-    <string name="similarity_group_confirm_title">Group %1$d photos?</string>
-    <string name="similarity_group_confirm_message_name">Into a new folder — name it below. Its location is set above.</string>
-    <string name="similarity_group_destination_label">Group folder goes in</string>
     <string name="action_change">Change</string>
-    <string name="similarity_group_destination_beside">Beside the group\'s photos</string>
-    <string name="similarity_group_destination_beside_hint">Wherever the group\'s best photo lives</string>
-    <string name="similarity_group_destination_pick_title">Choose a folder</string>
-    <string name="similarity_group_destination_pick_body">Browse your library\'s folders. The group folder is created inside the one you pick.</string>
-    <plurals name="similarity_group_destination_step_body">
-        <item quantity="one">Group %1$d photo into a new folder — pick where it goes.</item>
-        <item quantity="other">Group %1$d photos into a new folder — pick where it goes.</item>
-    </plurals>
-    <string name="similarity_group_destination_continue">Next</string>
-    <string name="similarity_group_destination_pick_empty">No folders with photos in your library yet.</string>
-    <string name="similarity_group_destination_pick_open_hint">Open a folder to choose it.</string>
-    <string name="similarity_group_destination_browser_root">All folders</string>
-    <string name="similarity_group_destination_browser_current">Folder</string>
-    <string name="similarity_group_destination_browser_up">Go up one folder</string>
-    <string name="similarity_group_destination_row_breakdown">%1$s · %2$s</string>
-    <string name="similarity_group_destination_use">Use this folder</string>
-    <string name="similarity_group_destination_row_description">Choose which folder the group folder is created in. Opens a folder browser.</string>
-    <plurals name="similarity_group_destination_subfolder_count">
-        <item quantity="one">%1$d subfolder</item>
-        <item quantity="other">%1$d subfolders</item>
-    </plurals>
-    <string name="similarity_group_confirm_badge">No longer shown as similar · Nothing is deleted</string>
-    <string name="similarity_group_access_title">Allow folder access?</string>
-    <string name="similarity_group_access_message">One-time access to “%1$s” — future moves need no system prompt.</string>
-    <string name="similarity_group_access_confirm">Allow access</string>
-    <string name="similarity_group_access_later">Not now</string>
     <string name="similarity_action_not_similar">Not similar</string>
     <string name="similarity_keep_best_confirm_title">Delete the duplicates?</string>
     <string name="similarity_keep_best_confirm_message">%1$s stays. %2$s will be deleted. Files go to the trash, so this can be undone.</string>
     <string name="similarity_keep_best_keep_one">The best copy</string>
-    <string name="similarity_group_prefix_title">Group folder name</string>
-    <string name="similarity_group_prefix_subtitle">%1$s-1 · The name used when a new group folder is created.</string>
-    <string name="similarity_group_prefix_hint">Folder name, e.g. Group</string>
-    <string name="similarity_group_prefix_dialog_message">New groups are moved into folders named “%1$s-1”, “%1$s-2”… A marker file inside keeps them out of similar photos.</string>
-    <string name="similarity_group_prefix_error">Enter a name — no slashes, and it can\'t start with a dot</string>
-    <string name="similarity_group_prefix_too_long">Keep it under %1$d characters</string>
-    <string name="similarity_sync_title">Sync group files</string>
-    <string name="similarity_sync_subtitle">Re-check group folders against the files they actually contain.</string>
-    <string name="similarity_sync_progress">Checked %1$d folders…</string>
-    <string name="similarity_sync_report_title">Group folders re-checked</string>
-    <plurals name="similarity_sync_adopted">
-        <item quantity="one">Adopted %1$d group folder.</item>
-        <item quantity="other">Adopted %1$d group folders.</item>
-    </plurals>
-    <plurals name="similarity_sync_reconciled">
-        <item quantity="one">Updated %1$d group from its folder.</item>
-        <item quantity="other">Updated %1$d groups from their folders.</item>
-    </plurals>
-    <plurals name="similarity_sync_removed_stale">
-        <item quantity="one">Removed %1$d stale entry.</item>
-        <item quantity="other">Removed %1$d stale entries.</item>
-    </plurals>
-    <plurals name="similarity_sync_snapshots">
-        <item quantity="one">Refreshed %1$d group file.</item>
-        <item quantity="other">Refreshed %1$d group files.</item>
-    </plurals>
-    <plurals name="similarity_sync_empty">
-        <item quantity="one">Found %1$d empty group folder — its marker file can be removed by deleting the empty folder in your gallery\'s folder view.</item>
-        <item quantity="other">Found %1$d empty group folders — their marker files can be removed by deleting an empty folder in your gallery\'s folder view.</item>
-    </plurals>
-    <plurals name="similarity_sync_failures">
-        <item quantity="one">One folder could not be read.</item>
-        <item quantity="other">Some folders could not be read (%1$d).</item>
-    </plurals>
-    <string name="similarity_sync_all_current">All group folders match the files they contain.</string>
-    <string name="similarity_sync_report_ok">OK</string>
-    <string name="similarity_group_moved">Moved %1$d photos into %2$s</string>
-    <string name="similarity_group_moved_partial">Moved %1$d of %2$d photos into %3$s</string>
-    <string name="similarity_group_failed">Couldn\'t move the group</string>
-    <string name="similarity_group_canceled">Grouping canceled</string>
     <string name="similarity_not_similar_done">Left out of similar photos</string>
-    <plurals name="similarity_merge_title_single">
-        <item quantity="one">%1$d photo matches “%2$s”</item>
-        <item quantity="other">%1$d photos match “%2$s”</item>
-    </plurals>
-    <plurals name="similarity_merge_title_groups">
-        <item quantity="one">%1$d photo matches %2$s</item>
-        <item quantity="other">%1$d photos match %2$s</item>
-    </plurals>
-    <plurals name="similarity_merge_seam">
-        <item quantity="one">would join %1$s · %2$d photo</item>
-        <item quantity="other">would join %1$s · %2$d photos</item>
-    </plurals>
-    <string name="similarity_action_add_to_group">Add to %1$s</string>
-    <plurals name="similarity_add_group_description">
-        <item quantity="one">Add %1$d photo to the group folder %2$s. Asks for confirmation first.</item>
-        <item quantity="other">Add %1$d photos to the group folder %2$s. Asks for confirmation first.</item>
-    </plurals>
-    <string name="similarity_new_photo_description">New photo %1$s, %2$d%% match, would be added to %3$s.</string>
-    <string name="similarity_new_photo_groups_description">New photo %1$s, %2$d%% match, could join %3$s.</string>
-    <string name="similarity_group_member_best_thumb_description">Photo %1$d of %2$d, %3$s. In group %4$s, best copy.</string>
-    <string name="similarity_group_member_thumb_description">Photo %1$d of %2$d, %3$s. In group %4$s.</string>
-    <string name="similarity_not_similar_new_description">Leave these new photos out of similar photos and keep the group as it is</string>
-    <plurals name="similarity_add_confirm_title">
-        <item quantity="one">Add %1$d photo to “%2$s”?</item>
-        <item quantity="other">Add %1$d photos to “%2$s”?</item>
-    </plurals>
-    <string name="similarity_add_confirm_message">The photos join the group folder %1$s.</string>
-    <string name="similarity_add_confirm_action">Add to %1$s</string>
 </resources>
