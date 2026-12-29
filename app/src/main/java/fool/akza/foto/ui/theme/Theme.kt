@@ -5,47 +5,81 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Pitch-black AMOLED background with shadcn/zinc neutrals.
-val AmoledBlack = Color(0xFF000000)
-val Surface = Color(0xFF09090B)
-// Slightly lifted card surface for list rows that need separation from AMOLED black.
-val RaisedSurface = Color(0xFF111113)
-val Border = Color(0xFF27272A)
-/**
- * Outline for interactive controls (buttons, chips, tappable thumbnails).
- *
- * [Border] is deliberately subtle and works for dividers and card edges, but at
- * ~1.4:1 against [Surface] it is invisible as a control boundary. Interactive
- * boundaries need ~3:1 non-text contrast so a button reads as a button without
- * relying on colour or a hover state.
- */
-val ControlBorder = Color(0xFF6B6B73)
-val TextPrimary = Color(0xFFFAFAFA)
-val TextMuted = Color(0xFFA1A1AA)
-// Lifted zinc-900 surface for tiles/viewer pages that have no preview to show,
-// so an empty state can never be mistaken for the pure-black background.
-val EmptySurface = Color(0xFF18181B)
+// Revision 2 — matte neumorphism on a graphite base with a soft sand accent.
+// Raised elements share the surface family; recessed wells are a step darker.
+
+/** Screen background (matte graphite). */
+val AmoledBlack = Color(0xFF1B1C20)
+
+/** Raised card / sheet / header surface. */
+val Surface = Color(0xFF202126)
+
+/** Slightly lifted surface for list rows and raised chips. */
+val RaisedSurface = Color(0xFF26272D)
+
+/** Higher surface step (active tabs, raised knobs). */
+val EmptySurface = Color(0xFF26272D)
+
+/** Recessed well: tiles, inputs, switches, selected options. */
+val Well = Color(0xFF16171B)
+
+/** Subtle matte hairline / edge. */
+val Border = Color(0xFF2A2B32)
+
+/** Darker edge drawn around recessed wells. */
+val WellBorder = Color(0xFF111216)
+
+/** Outline for interactive controls; kept visible enough for non-text contrast. */
+val ControlBorder = Color(0xFF6B6D78)
+
+val TextPrimary = Color(0xFFEDEDF0)
+val TextMuted = Color(0xFF9A9CA6)
+
+/** Matte sand accent — primary actions, active states, selection checks. */
+val Accent = Color(0xFFD2B38B)
+val AccentDeep = Color(0xFFB59671)
+val OnAccent = Color(0xFF1E1B17)
+
+/** Tinted wells for selected/active states. */
+val AccentWell = Color(0xFF3A3228)
+val RedWell = Color(0xFF39282A)
+
+val SurfaceHi = Color(0xFF26272D)
+
+// Shadows for the soft extruded look (no specular highlights, no gloss).
+val ShadowDark = Color(0xFF0A0A0C)
+val ShadowLight = Color(0xFF2A2C34)
+
 // Destructive actions (delete confirmations, delete icons).
-val DeleteRed = Color(0xFFEF4444)
+val DeleteRed = Color(0xFFD37770)
 
 private val FotoDarkColorScheme = darkColorScheme(
-    primary = TextPrimary,
-    onPrimary = Surface,
-    secondary = TextMuted,
-    onSecondary = TextPrimary,
+    primary = Accent,
+    onPrimary = OnAccent,
+    secondary = Accent,
+    onSecondary = OnAccent,
+    tertiary = Accent,
+    onTertiary = OnAccent,
     background = AmoledBlack,
     onBackground = TextPrimary,
     surface = Surface,
     onSurface = TextPrimary,
-    surfaceVariant = Surface,
+    surfaceVariant = SurfaceHi,
     onSurfaceVariant = TextMuted,
+    surfaceContainer = Surface,
+    surfaceContainerHigh = SurfaceHi,
+    surfaceContainerHighest = SurfaceHi,
+    surfaceContainerLow = Surface,
+    surfaceContainerLowest = Well,
     outline = Border,
     outlineVariant = Border,
+    error = DeleteRed,
+    onError = Color(0xFF251515),
 )
 
 @Composable
 fun FotoTheme(content: @Composable () -> Unit) {
-    // This app is AMOLED-only; ignore the system theme and always use the dark palette.
+    // Matte graphite only; ignore the system light/dark theme.
     MaterialTheme(
         colorScheme = FotoDarkColorScheme,
         content = content,

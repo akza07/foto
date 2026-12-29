@@ -67,14 +67,20 @@ import fool.akza.foto.data.attention.AttentionPeriod
 import fool.akza.foto.data.attention.AttentionRepository
 import fool.akza.foto.data.attention.AttentionTile
 import fool.akza.foto.data.attention.rankAttention
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.AccentDeep
+import fool.akza.foto.ui.theme.OnAccent
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.NeumoIconWell
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
 
-private val CardShape = RoundedCornerShape(16.dp)
-private val TileShape = RoundedCornerShape(12.dp)
+private val CardShape = RoundedCornerShape(20.dp)
+private val TileShape = RoundedCornerShape(16.dp)
 
 /** Upper bound on composed leaderboard rows; the summary counts all of them. */
 private const val MaxRenderedRows = 60
@@ -116,9 +122,9 @@ internal fun InsightsScreen(
         LazyColumn(
             modifier = listModifier.navigationBarsPadding(),
             contentPadding = PaddingValues(
-                start = 20.dp,
+                start = 16.dp,
                 top = frostedContentTopPadding(20.dp),
-                end = 20.dp,
+                end = 16.dp,
                 bottom = 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -211,72 +217,64 @@ internal fun InsightsTile(
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.insights_title)
-    Column(
+    val caption = pluralStringResource(R.plurals.item_count, tile.items, tile.items)
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { contentDescription = label }
+            .aspectRatio(1f)
+            .clip(TileShape)
+            .neumoRaised(TileShape, elevation = 4.dp)
+            .semantics { contentDescription = "$label, $caption" }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             ),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(TileShape)
-                .background(ThemeSurface),
-            contentAlignment = Alignment.Center,
-        ) {
-            val preview = tile.preview
-            // Heavily blurred, not dimmed: the tile hints at what you watch
-            // without showing it. RenderEffect blur needs API 31+; on older
-            // devices leave the tile plain rather than revealing the photo.
-            if (preview != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Thumb(
-                    item = preview,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(radius = 28.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-                        .graphicsLayer {
-                            // Scale past the tile so the unbounded blur never
-                            // shows transparent edges inside the clip.
-                            scaleX = 1.2f
-                            scaleY = 1.2f
-                        },
-                )
-            }
-            Box(
+        // Heavily blurred backdrop: a hint of what you watch, never a readable
+        // preview. RenderEffect blur needs API 31+; older devices keep the plain
+        // matte surface instead.
+        val preview = tile.preview
+        if (preview != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Thumb(
+                item = preview,
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(AmoledBlack.copy(alpha = 0.38f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.BarChart,
-                    contentDescription = null,
-                    tint = TextPrimary,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+                    .fillMaxSize()
+                    .blur(radius = 28.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .graphicsLayer {
+                        scaleX = 1.2f
+                        scaleY = 1.2f
+                    },
+            )
         }
-        Text(
-            text = label,
-            color = TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = pluralStringResource(R.plurals.item_count, tile.items, tile.items),
-            color = TextMuted,
-            fontSize = 11.sp,
-            maxLines = 1,
-        )
+        // Flat matte dim keeps the centered glyph and label readable — no gloss.
+        Box(modifier = Modifier.matchParentSize().background(AmoledBlack.copy(alpha = 0.35f)))
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            NeumoIconWell(
+                icon = Icons.Outlined.BarChart,
+                size = 46.dp,
+                iconSize = 21.dp,
+                tint = Accent,
+            )
+            Text(
+                text = label,
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = caption,
+                color = TextMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -290,6 +288,7 @@ private fun SummaryCard(entries: List<AttentionEntry>?) {
         shape = CardShape,
         color = ThemeSurface,
         border = BorderStroke(1.dp, Border),
+        shadowElevation = 4.dp,
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
@@ -457,10 +456,10 @@ private fun ChoiceChip(
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) TextPrimary else ThemeSurface)
+            .background(if (selected) Accent else ThemeSurface)
             .border(
                 width = 1.dp,
-                color = if (selected) Color.Transparent else Border,
+                color = if (selected) AccentDeep else Border,
                 shape = CircleShape,
             )
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
@@ -468,9 +467,9 @@ private fun ChoiceChip(
     ) {
         Text(
             text = text,
-            color = if (selected) AmoledBlack else TextMuted,
+            color = if (selected) OnAccent else TextMuted,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }

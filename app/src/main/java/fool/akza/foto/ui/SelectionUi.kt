@@ -1,5 +1,6 @@
 package fool.akza.foto.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
@@ -43,7 +45,12 @@ import fool.akza.foto.data.MediaFolder
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.GalleryDirectory
 import fool.akza.foto.data.SelectionActionPlacement
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.SurfaceHi
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface as SurfaceColor
 import fool.akza.foto.ui.theme.TextMuted
@@ -184,9 +191,10 @@ private fun SelectionSideRail(
             .navigationBarsPadding()
             .padding(12.dp)
             .width(SelectionRailWidth),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(26.dp),
         color = SurfaceColor,
-        shadowElevation = 12.dp,
+        border = BorderStroke(1.dp, Border),
+        shadowElevation = 8.dp,
     ) {
         Box {
             // The rail overlaps the grid, so swallow taps that land between the
@@ -197,9 +205,9 @@ private fun SelectionSideRail(
                     .pointerInput(Unit) { detectTapGestures { } },
             )
             Column(
-                modifier = Modifier.padding(vertical = 6.dp),
+                modifier = Modifier.padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SelectionRailAction(Icons.Outlined.Delete, stringResource(R.string.action_delete), onDelete)
                 SelectionRailAction(Icons.Outlined.ContentCopy, stringResource(R.string.action_copy), onCopy)
@@ -229,13 +237,21 @@ private fun SelectionAction(
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = TextPrimary,
-            modifier = Modifier.size(22.dp),
-        )
-        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .neumoRaised(CircleShape, elevation = 2.dp, color = SurfaceHi),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = TextPrimary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
             color = TextMuted,
@@ -256,16 +272,24 @@ private fun SelectionRailAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = TextPrimary,
-            modifier = Modifier.size(22.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .neumoRaised(CircleShape, elevation = 2.dp, color = SurfaceHi),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = TextPrimary,
+                modifier = Modifier.size(17.dp),
+            )
+        }
         Spacer(Modifier.height(3.dp))
         Text(
             text = label,
@@ -280,15 +304,14 @@ private fun SelectionRailAction(
 /** Circular selection indicator shown in the top-left of a tile in selection mode. */
 @Composable
 internal fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
+    val badgeShape = CircleShape
     Box(
         modifier = modifier
             .size(24.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) TextPrimary else AmoledBlack.copy(alpha = 0.5f))
-            .border(
-                width = if (selected) 0.dp else 1.dp,
-                color = TextPrimary,
-                shape = RoundedCornerShape(50),
+            .clip(badgeShape)
+            .then(
+                if (selected) Modifier.neumoRaised(badgeShape, elevation = 2.dp, color = Accent)
+                else Modifier.neumoWell(badgeShape),
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -296,7 +319,7 @@ internal fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
             Icon(
                 imageVector = Icons.Outlined.Check,
                 contentDescription = stringResource(R.string.selection_selected),
-                tint = SurfaceColor,
+                tint = OnAccent,
                 modifier = Modifier.size(14.dp),
             )
         }

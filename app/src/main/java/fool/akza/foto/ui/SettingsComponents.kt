@@ -1,6 +1,7 @@
 package fool.akza.foto.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,10 +20,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,14 +32,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
-import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.NeumoIconButton
+import fool.akza.foto.ui.theme.NeumoIconWell
+import fool.akza.foto.ui.theme.NeumoToggle
+import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.Border
-import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
 
 /** Shared corner radius for every settings card. */
-private val GroupShape = RoundedCornerShape(12.dp)
+private val GroupShape = RoundedCornerShape(20.dp)
 
 /**
  * Settings header row: back button + title. Used by both the root settings
@@ -58,13 +58,13 @@ fun SettingsHeader(title: String, onBack: () -> Unit) {
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = stringResource(R.string.action_back),
-                tint = TextPrimary,
-            )
-        }
+        NeumoIconButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.action_back),
+            onClick = onBack,
+            size = 38.dp,
+            iconSize = 19.dp,
+        )
         Spacer(Modifier.width(4.dp))
         Text(
             text = title,
@@ -100,11 +100,10 @@ fun SettingsSectionHeader(title: String, topPadding: Dp = 8.dp) {
  */
 @Composable
 fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = GroupShape,
-        color = ThemeSurface,
-        shadowElevation = 0.dp,
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .neumoRaised(GroupShape, elevation = 4.dp),
     ) {
         Column(content = content)
     }
@@ -146,12 +145,7 @@ fun SettingsToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = TextMuted,
-                modifier = Modifier.size(22.dp),
-            )
+            NeumoIconWell(icon = icon, tint = if (checked) Accent else TextMuted)
             Spacer(Modifier.width(12.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -172,17 +166,7 @@ fun SettingsToggleRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = AmoledBlack,
-                checkedTrackColor = TextPrimary,
-                uncheckedThumbColor = TextMuted,
-                uncheckedTrackColor = Border,
-                uncheckedBorderColor = Border,
-            ),
-        )
+        NeumoToggle(checked = checked)
     }
 }
 
@@ -211,11 +195,9 @@ fun SettingsActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = TextMuted,
-                modifier = Modifier.size(22.dp),
+            NeumoIconWell(
+                icon = icon,
+                tint = if (enabled) Accent else TextMuted,
             )
             Spacer(Modifier.width(12.dp))
         }

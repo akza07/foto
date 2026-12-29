@@ -46,12 +46,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.DeleteRed
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
+import fool.akza.foto.ui.theme.OnAccent
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
 
 /** Display name split into an editable base and a fixed extension. */
 internal data class RenameNameParts(val base: String, val extension: String)
@@ -133,10 +137,10 @@ internal fun RenameDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 32.dp),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = ThemeSurface,
                 border = BorderStroke(1.dp, Border),
-                shadowElevation = 0.dp,
+                shadowElevation = 10.dp,
             ) {
                 Column(modifier = Modifier.padding(24.dp)) {
                     Text(
@@ -157,9 +161,9 @@ internal fun RenameDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(AmoledBlack)
-                            .border(1.dp, Border, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Well)
+                            .border(1.dp, WellBorder, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -235,24 +239,23 @@ private fun RenameAction(
 ) {
     Surface(
         modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .height(48.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(
                 role = Role.Button,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
                 onClick = onClick,
             ),
-        shape = RoundedCornerShape(10.dp),
-        color = if (primary) TextPrimary else Color.Transparent,
-        border = if (primary) null else BorderStroke(1.dp, Border),
+        shape = RoundedCornerShape(16.dp),
+        color = if (primary) Accent else ThemeSurface,
+        border = BorderStroke(1.dp, Border),
+        shadowElevation = 3.dp,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = if (primary) AmoledBlack else TextPrimary,
+                color = if (primary) OnAccent else TextPrimary,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Medium,
             )
         }
     }

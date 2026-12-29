@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -53,6 +55,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
@@ -77,11 +80,16 @@ import fool.akza.foto.data.searchWords
 import fool.akza.foto.data.tagScore
 import fool.akza.foto.data.tokenizeForSearch
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.NeumoIconButton
+import fool.akza.foto.ui.theme.Surface
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
 
-private val SearchGridSpacing = 8.dp
+private val SearchGridSpacing = 11.dp
 
 /** Quiet period before a metadata query runs, so per-keystroke scans can't queue. */
 private const val SearchDebounceMs = 150L
@@ -140,13 +148,14 @@ private fun SearchHit(
             // 12dp corner language and nothing covers the photo.
             Box(
                 modifier = Modifier
-                    .padding(8.dp)
-                    .background(AmoledBlack.copy(alpha = 0.6f), CircleShape)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .neumoRaised(RoundedCornerShape(11.dp), elevation = 2.dp, color = Surface)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
                     text = stringResource(R.string.search_metadata_badge),
-                    color = TextPrimary,
+                    color = TextMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -249,73 +258,98 @@ fun SearchScreen(
     FrostedHeaderScaffold(
         background = AmoledBlack,
         header = {
-            // Header: back arrow + inline query field.
+            // Revision 2 header: raised round back button + recessed search well.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .height(AppBarHeight)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                NeumoIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(R.string.action_back),
-                    tint = TextPrimary,
+                    onClick = onBack,
+                    size = 38.dp,
+                    iconSize = 19.dp,
                 )
-            }
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = null,
-                tint = TextMuted,
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                // The placeholder fades out as the first character lands instead
-                // of vanishing in one frame.
-                val placeholderAlpha by animateFloatAsState(
-                    targetValue = if (query.isEmpty()) 1f else 0f,
-                    animationSpec = tween(120),
-                    label = "search-placeholder",
-                )
-                Text(
-                    text = stringResource(R.string.search_placeholder),
-                    color = TextMuted,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.alpha(placeholderAlpha),
-                )
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = TextPrimary, fontSize = 16.sp),
-                    cursorBrush = SolidColor(TextPrimary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                val wellShape = RoundedCornerShape(16.dp)
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                )
-            }
-            AnimatedVisibility(
-                visible = query.isNotEmpty(),
-                enter = fadeIn(tween(120)),
-                exit = fadeOut(tween(120)),
-            ) {
-                IconButton(onClick = { query = "" }) {
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(wellShape)
+                        .neumoWell(wellShape)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.search_clear),
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
                         tint = TextMuted,
+                        modifier = Modifier.size(18.dp),
                     )
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        // The placeholder fades out as the first character lands instead
+                        // of vanishing in one frame.
+                        val placeholderAlpha by animateFloatAsState(
+                            targetValue = if (query.isEmpty()) 1f else 0f,
+                            animationSpec = tween(120),
+                            label = "search-placeholder",
+                        )
+                        Text(
+                            text = stringResource(R.string.search_placeholder),
+                            color = TextMuted,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.alpha(placeholderAlpha),
+                        )
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            cursorBrush = SolidColor(TextPrimary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = query.isNotEmpty(),
+                        enter = fadeIn(tween(120)),
+                        exit = fadeOut(tween(120)),
+                    ) {
+                        val clearShape = RoundedCornerShape(13.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(clearShape)
+                                .neumoRaised(clearShape, elevation = 2.dp, color = Surface)
+                                .clickable(onClick = { query = "" }),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(R.string.search_clear),
+                                tint = TextMuted,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
                 }
-            }
             }
         },
     ) { contentModifier ->
@@ -370,10 +404,10 @@ fun SearchScreen(
                     columns = GridCells.Adaptive(minSize = minTileSize),
                     modifier = contentModifier.navigationBarsPadding(),
                     contentPadding = PaddingValues(
-                        start = 12.dp,
+                        start = 16.dp,
                         top = frostedContentTopPadding(12.dp),
-                        end = 12.dp,
-                        bottom = 12.dp + bottomInset,
+                        end = 16.dp,
+                        bottom = 16.dp + bottomInset,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(SearchGridSpacing),
                     verticalArrangement = Arrangement.spacedBy(SearchGridSpacing),

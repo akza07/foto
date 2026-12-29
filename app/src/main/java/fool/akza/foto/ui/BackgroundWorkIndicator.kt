@@ -51,7 +51,9 @@ import fool.akza.foto.data.MetadataIndexer
 import fool.akza.foto.data.similarity.SimilarityIndexer
 import fool.akza.foto.data.thumbnails.ThumbCache
 import fool.akza.foto.ui.theme.Border
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.TextMuted
+import fool.akza.foto.ui.theme.Well
 import kotlinx.coroutines.delay
 
 private val LineShape = RoundedCornerShape(50)
@@ -215,7 +217,7 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
                         // Still running with nothing left to count: wrapping up.
                         SyncGlyph()
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = stringResource(label),
                         color = TextMuted,
@@ -225,10 +227,11 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(6.dp))
             // The finishing hand-off cross-fades — count and "+N more" dissolve
-            // while the check takes the far edge — so "done" arrives as a settle
-            // rather than a flick.
+            // while the check takes the count's place — so "done" arrives as a
+            // settle rather than a flick. The count sits beside the label (matte
+            // revision 2 header spec) rather than at the far edge.
             AnimatedContent(
                 targetState = finished,
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
@@ -256,6 +259,7 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
                     }
                 }
             }
+            Spacer(Modifier.weight(1f))
         }
         AnimatedVisibility(
             visible = !finished && pass.total > 0,
@@ -287,14 +291,14 @@ private fun ProgressLine(fraction: Float, passLabel: Int) {
             .padding(horizontal = RowHorizontalPadding)
             .height(ProgressLineHeight)
             .clip(LineShape)
-            .background(Border),
+            .background(Well),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(shown.coerceIn(0f, 1f))
                 .height(ProgressLineHeight)
                 .clip(LineShape)
-                .background(TextMuted.copy(alpha = TextMuted.alpha * 0.7f)),
+                .background(Accent),
         )
     }
 }

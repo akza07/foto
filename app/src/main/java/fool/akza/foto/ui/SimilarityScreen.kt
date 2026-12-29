@@ -113,7 +113,14 @@ import fool.akza.foto.data.similarity.SimilarityIndexer
 import fool.akza.foto.data.similarity.SimilaritySnapshot
 import fool.akza.foto.data.similarity.SimilarityStore
 import fool.akza.foto.data.SettingsRepository
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.AccentDeep
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.NeumoIconWell
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
+import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.ControlBorder
 import fool.akza.foto.ui.theme.DeleteRed
@@ -122,8 +129,8 @@ import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
 
-private val SimilarityCardShape = RoundedCornerShape(16.dp)
-private val SimilarityTileShape = RoundedCornerShape(12.dp)
+private val SimilarityCardShape = RoundedCornerShape(20.dp)
+private val SimilarityTileShape = RoundedCornerShape(16.dp)
 
 /**
  * What the Albums smart tile needs to know. `groupCount == null` means the index
@@ -220,9 +227,9 @@ internal fun SimilarityScreen(
         LazyColumn(
             modifier = listModifier.navigationBarsPadding(),
             contentPadding = PaddingValues(
-                start = 20.dp,
+                start = 16.dp,
                 top = frostedContentTopPadding(20.dp),
-                end = 20.dp,
+                end = 16.dp,
                 bottom = 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -365,8 +372,8 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: () 
         modifier = Modifier.fillMaxWidth(),
         shape = SimilarityCardShape,
         color = ThemeSurface,
-        border = BorderStroke(1.dp, ControlBorder),
-        shadowElevation = 0.dp,
+        border = BorderStroke(1.dp, Border),
+        shadowElevation = 4.dp,
     ) {
         Row(
             modifier = Modifier.padding(20.dp),
@@ -378,17 +385,15 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: () 
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(EmptySurface)
-                    .border(1.dp, ControlBorder, CircleShape),
+                    .background(Well)
+                    .border(1.dp, WellBorder, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    // Groups of similar photos, not copies: the headline is
-                    // about the groups the scan found, and its main action files
-                    // them into folders.
+                    // Groups of similar photos, not copies.
                     imageVector = Icons.Outlined.Workspaces,
                     contentDescription = null,
-                    tint = TextPrimary,
+                    tint = Accent,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -470,8 +475,8 @@ private fun SimilarityGroupCard(
         modifier = Modifier.fillMaxWidth(),
         shape = SimilarityCardShape,
         color = ThemeSurface,
-        border = BorderStroke(1.dp, ControlBorder),
-        shadowElevation = 0.dp,
+        border = BorderStroke(1.dp, Border),
+        shadowElevation = 4.dp,
     ) {
         Column(modifier = Modifier.padding(vertical = 16.dp)) {
             Row(
@@ -573,8 +578,8 @@ private fun MatchChip(matchPercent: Int) {
     val matchDescription = stringResource(R.string.similarity_match_description, matchPercent)
     Surface(
         shape = CircleShape,
-        color = EmptySurface,
-        border = BorderStroke(1.dp, ControlBorder),
+        color = Well,
+        border = BorderStroke(1.dp, WellBorder),
         modifier = Modifier.semantics {
             contentDescription = matchDescription
         },
@@ -623,9 +628,9 @@ private fun GroupThumb(
         Box(
             modifier = Modifier
                 .size(GroupThumbSize)
-                .clip(RoundedCornerShape(10.dp))
-                .border(1.dp, ControlBorder, RoundedCornerShape(10.dp))
-                .background(if (surface) EmptySurface else AmoledBlack)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Well)
+                .border(1.dp, WellBorder, RoundedCornerShape(16.dp))
                 // Default indication: a visible press state, which the previous
                 // `indication = null` suppressed entirely.
                 .clickable(role = Role.Button, onClick = onClick)
@@ -637,38 +642,31 @@ private fun GroupThumb(
         ) {
             Thumb(
                 item = item,
-                modifier = if (surface) {
-                    // A mat of EmptySurface around the photo: the existing
-                    // members sit on the raised surface, so the split from the
-                    // new copies shows and is not only spoken.
-                    Modifier
-                        .fillMaxSize()
-                        .padding(3.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                } else {
-                    Modifier.fillMaxSize()
-                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(12.dp)),
             )
             if (isBest) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(4.dp)
+                        .padding(8.dp)
                         .clip(CircleShape)
-                        .background(TextPrimary)
+                        .background(Accent)
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = AmoledBlack,
+                        tint = OnAccent,
                         modifier = Modifier.size(12.dp),
                     )
                     Spacer(Modifier.width(2.dp))
                     Text(
                         text = stringResource(R.string.similarity_best_badge),
-                        color = AmoledBlack,
+                        color = OnAccent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -710,23 +708,23 @@ private fun GroupAction(
 ) {
     val foreground = when (style) {
         GroupActionStyle.DESTRUCTIVE -> DeleteRed
-        GroupActionStyle.PRIMARY -> AmoledBlack
+        GroupActionStyle.PRIMARY -> OnAccent
         GroupActionStyle.NEUTRAL -> TextPrimary
     }
     val background = when (style) {
-        GroupActionStyle.PRIMARY -> TextPrimary
-        else -> Color.Transparent
+        GroupActionStyle.PRIMARY -> Accent
+        else -> ThemeSurface
     }
     val outline = when (style) {
-        GroupActionStyle.DESTRUCTIVE -> DeleteRed
-        GroupActionStyle.NEUTRAL -> ControlBorder
-        GroupActionStyle.PRIMARY -> null
+        GroupActionStyle.PRIMARY -> AccentDeep
+        else -> Border
     }
 
     Surface(
         shape = CircleShape,
         color = background,
-        border = outline?.let { BorderStroke(1.dp, it) },
+        border = BorderStroke(1.dp, outline),
+        shadowElevation = 3.dp,
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(CircleShape)
@@ -792,8 +790,8 @@ private fun EmptySimilarity(
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(EmptySurface)
-                .border(1.dp, ControlBorder, CircleShape),
+                .background(Well)
+                .border(1.dp, WellBorder, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -801,7 +799,7 @@ private fun EmptySimilarity(
                 // has to say what the feature is about without reading the copy.
                 imageVector = Icons.Outlined.ContentCopy,
                 contentDescription = null,
-                tint = TextPrimary,
+                tint = Accent,
                 modifier = Modifier.size(30.dp),
             )
         }
@@ -825,7 +823,8 @@ private fun EmptySimilarity(
             Spacer(Modifier.height(20.dp))
             Surface(
                 shape = CircleShape,
-                color = TextPrimary,
+                color = Accent,
+                shadowElevation = 3.dp,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
@@ -833,7 +832,7 @@ private fun EmptySimilarity(
             ) {
                 Text(
                     text = actionLabel,
-                    color = AmoledBlack,
+                    color = OnAccent,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 24.dp),
@@ -885,69 +884,57 @@ internal fun SimilarityTile(
     }
     val preview = state.preview
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(SimilarityTileShape)
+            .neumoRaised(SimilarityTileShape, elevation = 4.dp)
             .semantics { contentDescription = "$label, $caption" }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             ),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(SimilarityTileShape)
-                .background(ThemeSurface),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (preview != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Thumb(
-                    item = preview,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(radius = 28.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-                        .graphicsLayer {
-                            scaleX = 1.2f
-                            scaleY = 1.2f
-                        },
-                )
-            }
-            Box(
+        if (preview != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Thumb(
+                item = preview,
                 modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(AmoledBlack.copy(alpha = 0.38f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    // Matches the summary card's groups glyph: the tile counts
-                    // groups, and its blurred backdrop is only a hint that
-                    // duplicates exist.
-                    imageVector = Icons.Outlined.Workspaces,
-                    contentDescription = null,
-                    tint = TextPrimary,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+                    .fillMaxSize()
+                    .blur(radius = 28.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                    .graphicsLayer {
+                        scaleX = 1.2f
+                        scaleY = 1.2f
+                    },
+            )
         }
-        Text(
-            text = label,
-            color = TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = caption,
-            color = TextMuted,
-            fontSize = 12.sp,
-            maxLines = 1,
-        )
+        Box(modifier = Modifier.matchParentSize().background(AmoledBlack.copy(alpha = 0.35f)))
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            NeumoIconWell(
+                icon = Icons.Outlined.ContentCopy,
+                size = 46.dp,
+                iconSize = 21.dp,
+                tint = Accent,
+            )
+            Text(
+                text = label,
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = caption,
+                color = TextMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+            )
+        }
     }
 }
-

@@ -61,7 +61,10 @@ import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface as SurfaceColor
 import fool.akza.foto.ui.theme.TextMuted
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.SurfaceHi
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.Well
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
@@ -95,12 +98,13 @@ internal fun Toast(message: String, key: Int, onDismiss: () -> Unit) {
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .padding(bottom = 8.dp),
                 shape = RoundedCornerShape(50),
-                color = TextPrimary,
-                shadowElevation = 8.dp,
+                color = SurfaceHi,
+                border = BorderStroke(1.dp, Border),
+                shadowElevation = 10.dp,
             ) {
                 Text(
                     text = message,
-                    color = AmoledBlack,
+                    color = TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
@@ -141,8 +145,9 @@ internal fun UndoBar(key: Int, onUndo: () -> Unit, onDismiss: () -> Unit) {
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .padding(bottom = 8.dp),
                 shape = RoundedCornerShape(50),
-                color = TextPrimary,
-                shadowElevation = 8.dp,
+                color = SurfaceHi,
+                border = BorderStroke(1.dp, Border),
+                shadowElevation = 10.dp,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -150,14 +155,14 @@ internal fun UndoBar(key: Int, onUndo: () -> Unit, onDismiss: () -> Unit) {
                 ) {
                     Text(
                         text = stringResource(R.string.undo_moved_to_trash),
-                        color = AmoledBlack,
+                        color = TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(start = 20.dp),
                     )
                     Text(
                         text = stringResource(R.string.action_undo),
-                        color = AmoledBlack,
+                        color = Accent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
@@ -311,7 +316,7 @@ internal fun DeleteProgressOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AmoledBlack.copy(alpha = 0.68f))
+                .background(Color(0xFF0B0C0E).copy(alpha = 0.72f))
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
@@ -334,10 +339,10 @@ internal fun DeleteProgressOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 32.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = SurfaceColor,
                     border = BorderStroke(1.dp, Border),
-                    shadowElevation = 8.dp,
+                    shadowElevation = 12.dp,
                 ) {
                     Column(modifier = Modifier.padding(24.dp)) {
                         Text(
@@ -383,14 +388,14 @@ private fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .height(CardLineHeight)
             .clip(shape)
-            .background(Border),
+            .background(Well),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .height(CardLineHeight)
                 .clip(shape)
-                .background(TextPrimary),
+                .background(Accent),
         )
     }
 }
@@ -415,21 +420,13 @@ private fun IndeterminateLine(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .height(CardLineHeight)
             .clip(shape)
-            .background(Border),
+            .background(Well),
     ) {
         Canvas(Modifier.matchParentSize()) {
             val segment = size.width * 0.42f
             val start = (size.width + segment) * phase - segment
             drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        TextPrimary,
-                        Color.Transparent,
-                    ),
-                    startX = start,
-                    endX = start + segment,
-                ),
+                color = Accent,
                 topLeft = Offset(start, 0f),
                 size = Size(segment, size.height),
             )
@@ -493,7 +490,7 @@ internal fun BusyOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AmoledBlack.copy(alpha = 0.6f))
+                .background(Color(0xFF0B0C0E).copy(alpha = 0.65f))
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
@@ -516,10 +513,10 @@ internal fun BusyOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 32.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(24.dp),
                     color = SurfaceColor,
                     border = BorderStroke(1.dp, Border),
-                    shadowElevation = 8.dp,
+                    shadowElevation = 12.dp,
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(

@@ -92,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
@@ -104,7 +105,14 @@ import fool.akza.foto.data.WallpaperTarget
 import fool.akza.foto.data.fitWallpaperCrop
 import fool.akza.foto.data.toCropRegion
 import fool.akza.foto.data.transformWallpaperCrop
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.AccentDeep
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.ShadowDark
+import fool.akza.foto.ui.theme.SurfaceHi
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.DeleteRed
 import fool.akza.foto.ui.theme.EmptySurface
@@ -121,10 +129,10 @@ import kotlin.math.roundToInt
 private const val MAX_WALLPAPER_SOURCE_DIMENSION = 2560
 
 private val PreviewShape = RoundedCornerShape(30.dp)
-private val PanelShape = RoundedCornerShape(16.dp)
-private val TrackShape = RoundedCornerShape(12.dp)
-private val TabShape = RoundedCornerShape(9.dp)
-private val OptionShape = RoundedCornerShape(12.dp)
+private val PanelShape = RoundedCornerShape(24.dp)
+private val TrackShape = RoundedCornerShape(16.dp)
+private val TabShape = RoundedCornerShape(14.dp)
+private val OptionShape = RoundedCornerShape(15.dp)
 
 /** Targets offered by the picker, in tab order. */
 private val WallpaperTargets = listOf(
@@ -731,10 +739,11 @@ private fun WallpaperControlPanel(
 ) {
     Column(
         modifier = modifier
+            .shadow(8.dp, PanelShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
             .clip(PanelShape)
             .background(Surface)
             .border(1.dp, Border, PanelShape)
-            .padding(12.dp),
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         TargetTabs(
@@ -822,7 +831,8 @@ private fun TargetTabs(
         modifier = Modifier
             .fillMaxWidth()
             .clip(TrackShape)
-            .background(EmptySurface)
+            .background(Well)
+            .border(1.dp, WellBorder, TrackShape)
             .padding(4.dp)
             .selectableGroup(),
     ) {
@@ -843,7 +853,7 @@ private fun TargetTabs(
                 .width(segmentWidth)
                 .height(36.dp)
                 .clip(TabShape)
-                .background(Border),
+                .background(SurfaceHi),
         )
 
         Row(
@@ -928,10 +938,11 @@ private fun PanelOption(
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
-            .height(40.dp)
+            .height(42.dp)
             .pressScale(interaction)
+            .shadow(2.dp, OptionShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
             .clip(OptionShape)
-            .background(EmptySurface)
+            .background(SurfaceHi)
             .border(1.dp, Border, OptionShape)
             .clickable(
                 enabled = enabled,
@@ -968,12 +979,12 @@ private fun SetWallpaperButton(
     modifier: Modifier = Modifier,
 ) {
     val container by animateColorAsState(
-        targetValue = if (enabled) TextPrimary else EmptySurface,
+        targetValue = if (enabled) Accent else SurfaceHi,
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "setContainer",
     )
     val content by animateColorAsState(
-        targetValue = if (enabled) Surface else TextMuted,
+        targetValue = if (enabled) OnAccent else TextMuted,
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "setContent",
     )
@@ -993,7 +1004,8 @@ private fun SetWallpaperButton(
             ),
         shape = OptionShape,
         color = container,
-        border = if (enabled) null else BorderStroke(1.dp, Border),
+        border = BorderStroke(1.dp, if (enabled) AccentDeep else Border),
+        shadowElevation = if (enabled) 3.dp else 0.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

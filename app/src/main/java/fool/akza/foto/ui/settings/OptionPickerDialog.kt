@@ -1,6 +1,9 @@
 package fool.akza.foto.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -25,7 +29,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.BorderStroke
 import fool.akza.foto.R
 import fool.akza.foto.ui.AnimatedDialog
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.Border
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
@@ -50,10 +58,10 @@ internal fun <T> OptionPickerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 32.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(24.dp),
             color = ThemeSurface,
             border = BorderStroke(1.dp, Border),
-            shadowElevation = 0.dp,
+            shadowElevation = 10.dp,
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
@@ -63,16 +71,26 @@ internal fun <T> OptionPickerDialog(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 options.forEach { option ->
+                    val selected = option == current
+                    val rowShape = RoundedCornerShape(14.dp)
                     // One block per option, so the explanatory subtitle with the
                     // algorithm picker is part of the touch target instead of a
-                    // dead strip under it.
+                    // dead strip under it. The chosen option sits in a recessed well.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .padding(vertical = 2.dp)
+                            .clip(rowShape)
+                            .then(
+                                if (selected) Modifier
+                                    .background(Well, rowShape)
+                                    .border(1.dp, WellBorder, rowShape)
+                                else Modifier,
+                            )
                             .clickable { onSelect(option) }
-                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -86,15 +104,23 @@ internal fun <T> OptionPickerDialog(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
-                            if (option == current) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = stringResource(
-                                        R.string.selection_selected,
-                                    ),
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(Accent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = stringResource(
+                                            R.string.selection_selected,
+                                        ),
+                                        tint = OnAccent,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                             }
                         }
                         if (subtitleRes != null) {

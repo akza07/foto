@@ -34,7 +34,7 @@ import fool.akza.foto.ui.theme.AmoledBlack
  * Extra top padding for every section header after the first, so groups read
  * as clearly separated units down the list.
  */
-internal val SectionSpacing = 16.dp
+internal val SectionSpacing = 18.dp
 
 /**
  * Settings root, grouped by intent:
@@ -72,10 +72,10 @@ fun SettingsScreen(onBack: () -> Unit, onSettingsChanged: () -> Unit) {
             LazyColumn(
                 modifier = listModifier.navigationBarsPadding(),
                 contentPadding = PaddingValues(
-                    start = 20.dp,
+                    start = 16.dp,
                     top = frostedContentTopPadding(20.dp),
-                    end = 20.dp,
-                    bottom = 20.dp,
+                    end = 16.dp,
+                    bottom = 24.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

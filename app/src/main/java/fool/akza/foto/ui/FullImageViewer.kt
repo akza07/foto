@@ -12,6 +12,7 @@ import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,15 +98,15 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.Border
+import fool.akza.foto.ui.theme.NeumoIconButton
+import fool.akza.foto.ui.theme.ShadowDark
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextPrimary
@@ -114,17 +115,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val MoreMenuShape = RoundedCornerShape(16.dp)
-
-/**
- * Frosted glass for the viewer's action rail. The blur is deliberately much
- * stronger than the app bars (18dp) so the photo stays recognisable through the
- * controls instead of turning into a dark slab.
- */
-private val MoreMenuHazeStyle = HazeStyle(
-    blurRadius = 50.dp,
-    tints = listOf(HazeTint(AmoledBlack.copy(alpha = 0.18f))),
-)
+private val MoreMenuShape = RoundedCornerShape(24.dp)
 
 /** Keeps white labels readable over a bright, strongly blurred photo. */
 private val ActionLabelShadow = Shadow(
@@ -313,7 +304,6 @@ fun FullImageViewer(
     val context = LocalContext.current
     // Backdrop source for the "More" card; the pager samples through a strong
     // blur behind the compact menu.
-    val hazeState = rememberHazeState()
 
     // Viewing-attention tracking for Insights. Read-only previews (Trash) are
     // excluded so opening a trashed item never counts as watching it.
@@ -782,9 +772,9 @@ fun FullImageViewer(
         val fromScaleX = if (animateFromSource) transitionRect.width / containerW else 0.94f
         val fromScaleY = if (animateFromSource) transitionRect.height / containerH else 0.94f
 
-        // The tile has 12dp rounded corners; as the pager shrinks back to it, grow
+        // The tile has 16dp rounded corners; as the pager shrinks back to it, grow
         // the clip radius so the transition lands flush on the rounded thumbnail.
-        val tileCorner = with(density) { 12.dp.toPx() }
+        val tileCorner = with(density) { 16.dp.toPx() }
         val cornerRadius = tileCorner * (1f - p)
         val pagerShape = RoundedCornerShape(cornerRadius)
 
@@ -797,13 +787,6 @@ fun FullImageViewer(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
-                    // Blur the photo behind the radial menu, driven by its spring.
-                    .blur(
-                        radius = (RADIAL_BLUR_DP * radialProgress.value).dp,
-                        edgeTreatment = BlurredEdgeTreatment.Unbounded,
-                    )
-                    // The action panel samples this layer for its frosted glass.
-                    .hazeSource(state = hazeState)
                     // No backdrop of its own: the host's fading black layer is the
                     // single source of black, so page gaps and letterboxes stay
                     // covered while settled and fade away cleanly on exit.
@@ -925,12 +908,7 @@ fun FullImageViewer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to AmoledBlack.copy(alpha = 0.62f),
-                            1f to Color.Transparent,
-                        ),
-                    ),
+                    .background(Color(0xFF0B0C0E).copy(alpha = 0.55f)),
             )
         }
 
@@ -950,33 +928,19 @@ fun FullImageViewer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Surface(
-                modifier = Modifier
-                    .size(40.dp)
-                    .shadow(8.dp, CircleShape)
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = if (currentPageIsVideo) videoControlsVisible else imageControlsVisible,
-                        role = Role.Button,
-                        onClick = close,
-                    ),
-                shape = CircleShape,
-                color = ThemeSurface,
-                shadowElevation = 0.dp,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.action_back),
-                        tint = TextPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
+            NeumoIconButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.action_back),
+                onClick = close,
+                enabled = if (currentPageIsVideo) videoControlsVisible else imageControlsVisible,
+                size = 40.dp,
+                iconSize = 21.dp,
+            )
             Surface(
                 shape = RoundedCornerShape(50),
                 color = ThemeSurface,
-                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, Border),
+                shadowElevation = 3.dp,
             ) {
                 Text(
                     text = stringResource(R.string.viewer_position, currentIndex + 1, items.size),
@@ -1006,7 +970,6 @@ fun FullImageViewer(
             ViewerMoreMenu(
                 center = moreMenuCenter,
                 containerSize = containerSize,
-                hazeState = hazeState,
                 onDismiss = { moreMenuVisible = false },
                 onAction = { action ->
                     moreMenuVisible = false
@@ -1351,7 +1314,6 @@ private val MoreMenuActions = listOf(
 private fun ViewerMoreMenu(
     center: Offset,
     containerSize: IntSize,
-    hazeState: HazeState,
     onDismiss: () -> Unit,
     onAction: (ViewerAction) -> Unit,
 ) {
@@ -1378,11 +1340,11 @@ private fun ViewerMoreMenu(
                     )
                 }
                 .width(200.dp)
-                .clip(MoreMenuShape)
-                .hazeEffect(state = hazeState, style = MoreMenuHazeStyle)
-                .border(1.dp, Border.copy(alpha = 0.45f), MoreMenuShape)
+                .shadow(10.dp, MoreMenuShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+                .background(ThemeSurface, MoreMenuShape)
+                .border(1.dp, Border, MoreMenuShape)
                 .pointerInput(Unit) { detectTapGestures { } }
-                .padding(vertical = 6.dp),
+                .padding(vertical = 8.dp),
         ) {
             MoreMenuActions.forEachIndexed { index, action ->
                 // Hairline between the rows, inset to the icon edge, so Crop /
@@ -1407,22 +1369,30 @@ private fun MoreMenuRow(action: ViewerAction, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = action.icon(),
-            contentDescription = null,
-            tint = TextPrimary,
-            modifier = Modifier.size(20.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Well)
+                .border(1.dp, Color(0xFF111216), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = action.icon(),
+                contentDescription = null,
+                tint = Accent,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Text(
             text = stringResource(action.labelRes()),
             color = TextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
-            style = TextStyle(shadow = ActionLabelShadow),
         )
     }
 }

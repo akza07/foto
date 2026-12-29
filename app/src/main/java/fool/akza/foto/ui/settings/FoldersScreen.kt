@@ -17,8 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,7 +37,10 @@ import fool.akza.foto.ui.SettingsDivider
 import fool.akza.foto.ui.SettingsGroup
 import fool.akza.foto.ui.SettingsHeader
 import fool.akza.foto.ui.frostedContentTopPadding
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.NeumoIconButton
+import fool.akza.foto.ui.theme.NeumoIconWell
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
 
@@ -81,10 +84,10 @@ internal fun FoldersScreen(
         LazyColumn(
             modifier = listModifier.navigationBarsPadding(),
             contentPadding = PaddingValues(
-                start = 20.dp,
+                start = 16.dp,
                 top = frostedContentTopPadding(20.dp),
-                end = 20.dp,
-                bottom = 20.dp,
+                end = 16.dp,
+                bottom = 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -134,8 +137,7 @@ internal fun FoldersScreen(
                 SettingsGroup {
                     SettingsActionRow(
                         title = stringResource(R.string.folders_add_directory),
-                        showChevron = false,
-                        trailingIcon = Icons.Outlined.Add,
+                        icon = Icons.Outlined.Add,
                         onClick = { treePicker.launch(null) },
                     )
                 }
@@ -149,9 +151,11 @@ private fun DirectoryRow(treeUri: String, onRemove: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        NeumoIconWell(icon = Icons.Outlined.FolderOpen, tint = Accent, size = 34.dp, iconSize = 17.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = directoryName(treeUri) ?: stringResource(R.string.folder_name_fallback),
@@ -167,14 +171,14 @@ private fun DirectoryRow(treeUri: String, onRemove: () -> Unit) {
                 maxLines = 1,
             )
         }
-        IconButton(onClick = onRemove) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.action_remove),
-                tint = TextMuted,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        NeumoIconButton(
+            icon = Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.action_remove),
+            onClick = onRemove,
+            size = 30.dp,
+            iconSize = 14.dp,
+            tint = TextMuted,
+        )
     }
 }
 
