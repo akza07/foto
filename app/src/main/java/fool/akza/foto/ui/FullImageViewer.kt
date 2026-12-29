@@ -895,24 +895,9 @@ fun FullImageViewer(
             label = "top chrome alpha",
         )
 
-        // Keep the top chrome readable over bright backgrounds, and fade it
-        // with the controls / HUD. Also scaled by the entry/exit progress so the
-        // gradient slides in with the image rather than appearing instantly.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(112.dp)
-                .graphicsLayer { alpha = p * topChromeAlpha },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFF0B0C0E).copy(alpha = 0.55f)),
-            )
-        }
-
-        // Top bar: back button + counter pill (top-left, shadcn style).
+        // Top bar: back button + counter pill floating directly over the photo
+        // (top-left). No full-width scrim/backdrop behind them — revision 2
+        // keeps the chrome floaty, with only each button's own raised surface.
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
