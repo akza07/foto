@@ -527,6 +527,7 @@
         <item quantity="other">%1$d photos</item>
     </plurals>
     <string name="similarity_group_label">Group %1$d</string>
+    <string name="similarity_select_photos">Select photos</string>
     <string name="similarity_best_badge">Best</string>
     <string name="similarity_summary">%1$s in %2$s</string>
     <string name="similarity_empty_title">No similar photos</string>

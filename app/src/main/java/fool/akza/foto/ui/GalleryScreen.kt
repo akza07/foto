@@ -1681,6 +1681,8 @@ fun GalleryScreen(
                 onThumbDisposed = { uri -> similarityRects.remove(uri) },
                 onKeepBest = keepBestOfGroup,
                 onNotSimilar = markGroupNotSimilar,
+                onDeleteItems = { items -> trashAndDelete(items) },
+                onShareItems = { items -> shareItems(items) },
                 onOpenSettings = {
                     showSimilarity = false
                     similarityHiddenUris = emptySet()

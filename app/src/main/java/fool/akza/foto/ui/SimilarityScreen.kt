@@ -4,14 +4,19 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +36,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -50,21 +56,28 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +99,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -99,6 +113,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -160,6 +176,8 @@ internal fun SimilarityScreen(
     onOpen: (List<MediaItem>, Int) -> Unit,
     onKeepBest: (SimilarityGroup) -> Unit,
     onNotSimilar: (SimilarityGroup) -> Unit,
+    onDeleteItems: (List<MediaItem>) -> Unit = {},
+    onShareItems: (List<MediaItem>) -> Unit = {},
     onOpenSettings: () -> Unit,
     onThumbPositioned: (Uri, Rect) -> Unit,
     onThumbDisposed: (Uri) -> Unit,
@@ -181,6 +199,31 @@ internal fun SimilarityScreen(
 
     var snapshot by remember { mutableStateOf<SimilaritySnapshot?>(null) }
     var keepTarget by remember { mutableStateOf<SimilarityGroup?>(null) }
+
+    // ── Selection mode ────────────────────────────────────────────────────
+    // Long-press a thumbnail (or use the header's select action) to pick
+    // individual photos across groups; taps then toggle, and the floating bar
+    // can delete or share the chosen set.
+    var selectionActive by remember { mutableStateOf(false) }
+    var selectedUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
+    var pendingSelectionDelete by remember { mutableStateOf<List<MediaItem>?>(null) }
+    val haptics = LocalHapticFeedback.current
+    fun clearSelection() {
+        selectionActive = false
+        selectedUris = emptySet()
+    }
+    fun enterSelection(item: MediaItem) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        selectionActive = true
+        selectedUris = setOf(item.uri)
+    }
+    fun toggleSelection(item: MediaItem) {
+        selectedUris = if (item.uri in selectedUris) {
+            selectedUris - item.uri
+        } else {
+            selectedUris + item.uri
+        }
+    }
 
     val algorithm = settings.similarityAlgorithm
     val sensitivity = settings.similaritySensitivity
@@ -209,13 +252,96 @@ internal fun SimilarityScreen(
         }
     }
 
-    BackHandler { onBack() }
+    BackHandler {
+        if (selectionActive) {
+            clearSelection()
+        } else {
+            onBack()
+        }
+    }
 
     val loaded = snapshot
+    val visibleGroups = loaded?.groups?.filterNot { it.touches(hiddenUris) }.orEmpty()
+    val allSimilarPhotos = visibleGroups.flatMap { it.items }
+    val selectedPhotos = allSimilarPhotos.filter { it.uri in selectedUris }
+    val allSelected = allSimilarPhotos.isNotEmpty() &&
+        allSimilarPhotos.all { it.uri in selectedUris }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     FrostedHeaderScaffold(
         background = AmoledBlack,
-        header = { SettingsHeader(title = stringResource(R.string.similarity_title), onBack = onBack) },
+        header = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(56.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selectionActive) {
+                    IconButton(onClick = { clearSelection() }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.selection_exit),
+                            tint = TextPrimary,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.selection_count,
+                            selectedPhotos.size,
+                            selectedPhotos.size,
+                        ),
+                        color = TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = {
+                        selectedUris = if (allSelected) {
+                            emptySet()
+                        } else {
+                            allSimilarPhotos.map { it.uri }.toSet()
+                        }
+                    }) {
+                        Icon(
+                            imageVector = Icons.Outlined.SelectAll,
+                            contentDescription = stringResource(R.string.select_all),
+                            tint = TextPrimary,
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            tint = TextPrimary,
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.similarity_title),
+                        color = TextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (indexingEnabled && allSimilarPhotos.isNotEmpty()) {
+                        IconButton(onClick = { selectionActive = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.SelectAll,
+                                contentDescription = stringResource(R.string.similarity_select_photos),
+                                tint = TextPrimary,
+                            )
+                        }
+                    }
+                }
+            }
+        },
     ) { listModifier ->
         LazyColumn(
             modifier = listModifier.navigationBarsPadding(),
@@ -223,7 +349,7 @@ internal fun SimilarityScreen(
                 start = 20.dp,
                 top = frostedContentTopPadding(20.dp),
                 end = 20.dp,
-                bottom = 24.dp,
+                bottom = if (selectionActive) 84.dp else 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -285,12 +411,7 @@ internal fun SimilarityScreen(
                     // Cards with a confirmed action hide instantly: the IO and
                     // the index catch-up behind it still take a beat, and the
                     // user should never watch a card they just dealt with.
-                    items = loaded.groups.filterNot { it.touches(hiddenUris) },
-                    // Stable identity: the card's target folders outlive the new
-                    // photos (an add rewrites the list), and for a card without
-                    // folders the lowest-sorting member URI keeps the identity
-                    // through a quality re-rank of the best copy — see
-                    // [SimilarityGroup.stableKey].
+                    items = visibleGroups,
                     key = { _, group -> group.stableKey },
                 ) { index, group ->
                     SimilarityGroupCard(
@@ -299,6 +420,10 @@ internal fun SimilarityScreen(
                         onOpen = onOpen,
                         onKeepBest = { keepTarget = group },
                         onNotSimilar = { onNotSimilar(group) },
+                        selectionActive = selectionActive,
+                        selectedUris = selectedUris,
+                        onToggleSelect = { item -> toggleSelection(item) },
+                        onEnterSelection = { item -> enterSelection(item) },
                         onThumbPositioned = onThumbPositioned,
                         onThumbDisposed = onThumbDisposed,
                     )
@@ -318,6 +443,84 @@ internal fun SimilarityScreen(
             }
 
             item { SimilarityPrivacyNote() }
+        }
+    }
+
+        // Floating bottom action bar while photos are selected.
+        AnimatedVisibility(
+            visible = selectionActive && selectedPhotos.isNotEmpty(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(160)),
+            exit = slideOutVertically(tween(160)) { it / 2 } + fadeOut(tween(120)),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                color = ThemeSurface,
+                shadowElevation = 12.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SelectionAction(
+                        icon = Icons.Outlined.Delete,
+                        label = stringResource(R.string.action_delete),
+                        onClick = { pendingSelectionDelete = selectedPhotos },
+                    )
+                    if (settings.allowSharing) {
+                        SelectionAction(
+                            icon = Icons.Outlined.Share,
+                            label = stringResource(R.string.action_share),
+                            onClick = {
+                                val items = selectedPhotos
+                                clearSelection()
+                                onShareItems(items)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Batch delete for a similarity selection: same confirm contract as
+    // selecting tiles in the gallery — always ask, show whether it is recoverable.
+    pendingSelectionDelete?.let { batch ->
+        if (batch.isNotEmpty()) {
+            val canUndoDelete = batch.all { item ->
+                item.safTreeUri != null ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        !android.provider.DocumentsContract.isDocumentUri(context, item.uri))
+            }
+            ConfirmDialog(
+                title = pluralStringResource(
+                    R.plurals.delete_confirm_count,
+                    batch.size,
+                    batch.size,
+                ),
+                message = stringResource(
+                    if (canUndoDelete) R.string.delete_confirm_message_trash
+                    else R.string.delete_confirm_message_undoable,
+                ),
+                confirmLabel = stringResource(R.string.action_delete),
+                destructive = true,
+                badge = stringResource(
+                    if (canUndoDelete) R.string.confirm_badge_trash
+                    else R.string.confirm_badge_permanent,
+                ),
+                badgeIcon = if (canUndoDelete) Icons.Outlined.Undo else Icons.Outlined.WarningAmber,
+                onConfirm = {
+                    pendingSelectionDelete = null
+                    clearSelection()
+                    onDeleteItems(batch)
+                },
+                onDismiss = { pendingSelectionDelete = null },
+            )
         }
     }
 
@@ -462,6 +665,10 @@ private fun SimilarityGroupCard(
     onOpen: (List<MediaItem>, Int) -> Unit,
     onKeepBest: () -> Unit,
     onNotSimilar: () -> Unit,
+    selectionActive: Boolean = false,
+    selectedUris: Set<Uri> = emptySet(),
+    onToggleSelect: (MediaItem) -> Unit = {},
+    onEnterSelection: (MediaItem) -> Unit = {},
     onThumbPositioned: (Uri, Rect) -> Unit,
     onThumbDisposed: (Uri) -> Unit,
 ) {
@@ -523,43 +730,50 @@ private fun SimilarityGroupCard(
                         isBest = index == 0,
                         position = index + 1,
                         total = count,
-                        onClick = { onOpen(group.items, index) },
+                        onClick = {
+                            if (selectionActive) onToggleSelect(item) else onOpen(group.items, index)
+                        },
+                        onLongClick = {
+                            if (selectionActive) onToggleSelect(item) else onEnterSelection(item)
+                        },
+                        selectionMode = selectionActive,
+                        selected = item.uri in selectedUris,
                         onThumbPositioned = onThumbPositioned,
                         onThumbDisposed = onThumbDisposed,
                     )
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = Border)
-            Spacer(Modifier.height(12.dp))
+            if (!selectionActive) {
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = Border)
+                Spacer(Modifier.height(12.dp))
 
-            // One row, three equal shares: the actions line up edge to edge
-            // instead of wrapping raggedly, and the labels stay terse — the icon
-            // and the accessibility description carry the detail.
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                GroupAction(
-                    text = stringResource(R.string.similarity_action_keep_best),
-                    icon = Icons.Outlined.DeleteOutline,
-                    style = GroupActionStyle.DESTRUCTIVE,
-                    description = stringResource(
-                        R.string.similarity_keep_best_description,
-                        count - 1,
-                    ),
-                    onClick = onKeepBest,
-                    modifier = Modifier.weight(1f),
-                )
-                GroupAction(
-                    text = stringResource(R.string.similarity_action_not_similar),
-                    icon = Icons.Outlined.VisibilityOff,
-                    style = GroupActionStyle.NEUTRAL,
-                    description = stringResource(R.string.similarity_not_similar_description),
-                    onClick = onNotSimilar,
-                    modifier = Modifier.weight(1f),
-                )
+                // One row, two equal shares: Keep best and Not similar.
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GroupAction(
+                        text = stringResource(R.string.similarity_action_keep_best),
+                        icon = Icons.Outlined.DeleteOutline,
+                        style = GroupActionStyle.DESTRUCTIVE,
+                        description = stringResource(
+                            R.string.similarity_keep_best_description,
+                            count - 1,
+                        ),
+                        onClick = onKeepBest,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GroupAction(
+                        text = stringResource(R.string.similarity_action_not_similar),
+                        icon = Icons.Outlined.VisibilityOff,
+                        style = GroupActionStyle.NEUTRAL,
+                        description = stringResource(R.string.similarity_not_similar_description),
+                        onClick = onNotSimilar,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -589,6 +803,7 @@ private fun MatchChip(matchPercent: Int) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupThumb(
     item: MediaItem,
@@ -596,6 +811,9 @@ private fun GroupThumb(
     position: Int,
     total: Int,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
     onThumbPositioned: (Uri, Rect) -> Unit,
     onThumbDisposed: (Uri) -> Unit,
     /** Drawn on the raised surface instead of the card: existing group members. */
@@ -609,13 +827,20 @@ private fun GroupThumb(
         onDispose { onThumbDisposed(item.uri) }
     }
     val name = item.displayName ?: stringResource(R.string.similarity_unnamed_photo)
-    val spoken = description ?: stringResource(
+    val baseSpoken = description ?: stringResource(
         if (isBest) R.string.similarity_best_thumb_description
         else R.string.similarity_thumb_description,
         position,
         total,
         name,
     )
+    val spoken = if (selectionMode) {
+        baseSpoken + " " + stringResource(
+            if (selected) R.string.a11y_selected else R.string.a11y_not_selected,
+        )
+    } else {
+        baseSpoken
+    }
     Column(
         modifier = Modifier.width(GroupThumbSize),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -628,7 +853,11 @@ private fun GroupThumb(
                 .background(if (surface) EmptySurface else AmoledBlack)
                 // Default indication: a visible press state, which the previous
                 // `indication = null` suppressed entirely.
-                .clickable(role = Role.Button, onClick = onClick)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) onThumbPositioned(item.uri, coords.boundsInWindow())
                 }
@@ -649,6 +878,22 @@ private fun GroupThumb(
                     Modifier.fillMaxSize()
                 },
             )
+            if (selectionMode) {
+                if (!selected) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(AmoledBlack.copy(alpha = 0.45f)),
+                    )
+                }
+                SelectionBadge(
+                    selected = selected,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .zIndex(2f),
+                )
+            }
             if (isBest) {
                 Row(
                     modifier = Modifier

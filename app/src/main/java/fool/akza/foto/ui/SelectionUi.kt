@@ -217,7 +217,7 @@ private fun SelectionSideRail(
 }
 
 @Composable
-private fun SelectionAction(
+internal fun SelectionAction(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
