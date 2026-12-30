@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Foto adaptive-icon monochrome (themed) layer — Revision 2 (Matte).
-  Source of truth: artwork/foto-launcher-matte-monochrome.svg
--->
+<!-- Foto adaptive-icon monochrome (themed) layer — Revision 2 (Matte), shared silhouette. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -11,5 +8,5 @@
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M194 118 H318 C359.97 118 394 152.03 394 194 V318 C394 359.97 359.97 394 318 394 H194 C152.03 394 118 359.97 118 318 V194 C118 152.03 152.03 118 194 118 Z M258 206 C258 189.43 271.43 176 288 176 C304.57 176 318 189.43 318 206 C318 222.57 304.57 236 288 236 C271.43 236 258 222.57 258 206 Z M138 296 L192 246 C199.33 238.67 206.67 238.67 214 246 L256 288 C262.67 294.67 269.33 294.67 276 288 L308 256 C315.33 248.67 322.67 248.67 330 256 L374 296 V314 C374 344.93 346.93 370 316 370 H194 C163.07 370 138 344.93 138 314 Z" />
+        android:pathData="M192 166 H288 C317.82 166 342 190.18 342 220 V316 C342 345.82 317.82 370 288 370 H192 C162.18 370 138 345.82 138 316 V220 C138 190.18 162.18 166 192 166 Z M258 234 C258 221.85 267.85 212 280 212 C292.15 212 302 221.85 302 234 C302 246.15 292.15 256 280 256 C267.85 256 258 246.15 258 234 Z M162 304 C192 272 214 244 240 244 C266 244 292 276 318 296 V308 C318 328.99 300.99 346 280 346 H200 C179.01 346 162 328.99 162 308 Z" />
 </vector>

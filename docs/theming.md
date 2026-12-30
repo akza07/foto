@@ -16,8 +16,8 @@ storage, similarity, trash or metadata logic.
   takes effect live without restarting or reloading media.
 - `MainActivity.syncLauncherIcon` also switches the enabled `.IconAmoled` /
   `.IconMatte` `<activity-alias>` via `setComponentEnabledSetting(..., DONT_KILL_APP)`,
-  so the launcher icon matches the selected appearance: the flat AMOLED aperture
-  or the sculpted Matte print (see DESIGN.md §3.5).
+  so the launcher icon matches the selected appearance: the flat AMOLED print
+  or the sculpted Matte print, sharing one gallery motif (see DESIGN.md §3.5).
 - Features and screen behavior are identical in both appearances.
 
 ## Theme layer (`ui/theme/`)

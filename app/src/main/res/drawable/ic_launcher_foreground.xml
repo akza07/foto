@@ -1,58 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Foto adaptive-icon foreground — Revision 1 (AMOLED).
+  Foto adaptive-icon foreground — Revision 1 (AMOLED), flat high contrast.
 
   Source of truth: artwork/foto-launcher-foreground.svg
-  Drawn in the 512-unit space of that SVG; the layer is 108dp, so the artwork
-  stays inside the 66dp safe zone and survives every launcher mask.
+  Drawn in the 512-unit space of that SVG; the layer is 108dp, so all artwork
+  stays inside a 30dp radius and survives every launcher mask.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="512"
     android:viewportHeight="512">
-    <!-- White aperture disc -->
+    <!-- Offset zinc back sheet -->
+    <path
+        android:fillColor="#27272A"
+        android:strokeColor="#3F3F46"
+        android:strokeWidth="2"
+        android:pathData="M216 136 H312 C342.93 136 368 161.07 368 192 V288 C368 318.93 342.93 344 312 344 H216 C185.07 344 160 318.93 160 288 V192 C160 161.07 185.07 136 216 136 Z" />
+    <!-- Ivory front print -->
     <path
         android:fillColor="#FAFAFA"
-        android:pathData="M108 256 C108 174.26 174.26 108 256 108 C337.74 108 404 174.26 404 256 C404 337.74 337.74 404 256 404 C174.26 404 108 337.74 108 256 Z" />
-    <!-- Shutter blade seam -->
+        android:pathData="M192 166 H288 C317.82 166 342 190.18 342 220 V316 C342 345.82 317.82 370 288 370 H192 C162.18 370 138 345.82 138 316 V220 C138 190.18 162.18 166 192 166 Z" />
+    <!-- Dark photo window -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#000000"
-        android:strokeWidth="11"
-        android:pathData="M256 206 C280.81 169.49 327.71 157.3 374.74 156.37" />
-    <!-- Shutter blade seam -->
+        android:fillColor="#09090B"
+        android:pathData="M200 190 H280 C300.99 190 318 207.01 318 228 V308 C318 328.99 300.99 346 280 346 H200 C179.01 346 162 328.99 162 308 V228 C162 207.01 179.01 190 200 190 Z" />
+    <!-- Sun -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#000000"
-        android:strokeWidth="11"
-        android:pathData="M299.3 231 C343.33 234.23 377.33 268.75 401.65 309.01" />
-    <!-- Shutter blade seam -->
+        android:fillColor="#FAFAFA"
+        android:pathData="M258 234 C258 221.85 267.85 212 280 212 C292.15 212 302 221.85 302 234 C302 246.15 292.15 256 280 256 C267.85 256 258 246.15 258 234 Z" />
+    <!-- Sweeping ridge -->
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#000000"
-        android:strokeWidth="11"
-        android:pathData="M299.3 281 C318.52 320.74 305.62 367.45 282.92 408.65" />
-    <!-- Shutter blade seam -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#000000"
-        android:strokeWidth="11"
-        android:pathData="M256 306 C231.19 342.51 184.29 354.7 137.26 355.63" />
-    <!-- Shutter blade seam -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#000000"
-        android:strokeWidth="11"
-        android:pathData="M212.7 281 C168.67 277.77 134.67 243.25 110.35 202.99" />
-    <!-- Shutter blade seam -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#000000"
-        android:strokeWidth="11"
-        android:pathData="M212.7 231 C193.48 191.26 206.38 144.55 229.08 103.35" />
-    <!-- Focal red hexagon -->
-    <path
-        android:fillColor="#EF4444"
-        android:pathData="M256 206 L299.3 231 L299.3 281 L256 306 L212.7 281 L212.7 231 Z" />
+        android:fillColor="#FAFAFA"
+        android:pathData="M162 304 C192 272 214 244 240 244 C266 244 292 276 318 296 V308 C318 328.99 300.99 346 280 346 H200 C179.01 346 162 328.99 162 308 Z" />
 </vector>
