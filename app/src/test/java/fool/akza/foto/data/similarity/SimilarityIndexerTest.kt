@@ -1,5 +1,6 @@
 package fool.akza.foto.data.similarity
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,5 +32,15 @@ class SimilarityIndexerTest {
         // empty it, and wiping the index on that would be silent data loss.
         assertFalse(SimilarityIndexer.shouldPrune(complete = true, itemCount = 0))
         assertFalse(SimilarityIndexer.shouldPrune(complete = false, itemCount = 0))
+    }
+
+    @Test
+    fun `worker count respects pending size and the shared budget`() {
+        assertEquals(0, SimilarityIndexer.workerCount(pending = 0, maxWorkers = 3))
+        assertEquals(1, SimilarityIndexer.workerCount(pending = 1, maxWorkers = 3))
+        assertEquals(2, SimilarityIndexer.workerCount(pending = 2, maxWorkers = 3))
+        assertEquals(3, SimilarityIndexer.workerCount(pending = 10, maxWorkers = 3))
+        // A bad cap still leaves one worker rather than stalling the pass.
+        assertEquals(1, SimilarityIndexer.workerCount(pending = 10, maxWorkers = 0))
     }
 }

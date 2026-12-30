@@ -120,6 +120,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
@@ -201,12 +203,10 @@ internal fun SimilarityScreen(
 ) {
     val context = LocalContext.current
     val settings by SettingsRepository.settings.collectAsState()
-    val storeVersion by SimilarityStore.version.collectAsState()
-    val indexGeneration by SimilarityIndexer.generation.collectAsState()
-    // Indexing progress is read lazily inside the leaf composables below (the
-    // summary card and the empty-state body), never collected at this screen
-    // scope: a StateFlow collected here would recompose the whole list ~10x/
-    // second while a background index pass runs.
+    // Store version and index generation are observed inside the snapshot
+    // effect instead of being collected at screen scope: they used to
+    // recompose the whole list on every indexer invalidation. Progress is read
+    // lazily inside the leaf composables below (summary card / empty state).
 
     var snapshot by remember { mutableStateOf<SimilaritySnapshot?>(null) }
     var keepTarget by remember { mutableStateOf<SimilarityGroup?>(null) }
@@ -241,26 +241,27 @@ internal fun SimilarityScreen(
     val indexingEnabled = settings.similarityIndexing
 
     LaunchedEffect(
-        storeVersion,
-        indexGeneration,
         algorithm,
         sensitivity,
         items,
         indexingEnabled,
     ) {
+        if (!indexingEnabled) {
+            snapshot = SimilaritySnapshot(emptyList(), 0)
+            return@LaunchedEffect
+        }
         // A grouping pass walks the whole library, so it must not pile onto a
         // pass that is already hashing every photo, nor restart per store
         // version bump: wait for the indexer to go quiet, then debounce so a
-        // flurry of store writes coalesces into one rebuild. The completed pass
-        // bumps [SimilarityIndexer.generation], which re-runs this effect
-        // anyway.
-        if (SimilarityIndexer.progress.value.isIndexing) return@LaunchedEffect
-        delay(250)
-        snapshot = if (!indexingEnabled) {
-            SimilaritySnapshot(emptyList(), 0)
-        } else {
-            SimilarityIndex.snapshot(context, items, algorithm, sensitivity)
-        }
+        // flurry of store writes coalesces into one rebuild.
+        combine(SimilarityStore.version, SimilarityIndexer.generation) { _, _ -> Unit }
+            .collectLatest {
+                do {
+                    SimilarityIndexer.awaitQuiet()
+                    delay(250)
+                } while (SimilarityIndexer.progress.value.isIndexing)
+                snapshot = SimilarityIndex.snapshot(context, items, algorithm, sensitivity)
+            }
     }
 
     BackHandler {

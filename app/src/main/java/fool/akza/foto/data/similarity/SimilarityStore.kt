@@ -141,7 +141,8 @@ object SimilarityStore {
     // Signatures
 
     /** Stored stamp per URI, so a pass only re-reads files that changed. */
-    suspend fun stamps(context: Context): Map<String, String> = withContext(Dispatchers.IO) {
+    suspend fun stamps(context: Context): Map<String, String> =
+        withContext(fool.akza.foto.data.BackgroundWork.dispatcher) {
         runCatching {
             val result = HashMap<String, String>()
             helper(context).readableDatabase.rawQuery(
@@ -157,7 +158,7 @@ object SimilarityStore {
 
     /** Every stored signature, keyed by photo URI. */
     suspend fun signatures(context: Context): Map<String, Signature> =
-        withContext(Dispatchers.IO) {
+        withContext(fool.akza.foto.data.BackgroundWork.dispatcher) {
             runCatching {
                 val result = HashMap<String, Signature>()
                 helper(context).readableDatabase.rawQuery(
@@ -190,7 +191,8 @@ object SimilarityStore {
     /** A signature plus the URI it belongs to, ready to be written. */
     data class Entry(val uri: String, val signature: Signature)
 
-    suspend fun upsertAll(context: Context, entries: List<Entry>) = withContext(Dispatchers.IO) {
+    suspend fun upsertAll(context: Context, entries: List<Entry>) =
+        withContext(fool.akza.foto.data.BackgroundWork.dispatcher) {
         if (entries.isEmpty()) return@withContext
         runCatching {
             val db = helper(context).writableDatabase
@@ -230,12 +232,22 @@ object SimilarityStore {
         }.onFailure { AppLog.w("similarity: storing ${entries.size} signatures failed", it) }
     }
 
-    /** Drops signatures for photos that are gone. Chunked for the SQLite limit. */
-    suspend fun prune(context: Context, keep: Collection<String>) = withContext(Dispatchers.IO) {
+    /**
+     * Drops signatures for photos that are gone. Chunked for the SQLite limit.
+     * [knownUris] lets a pass reuse the stamps it already read instead of doing
+     * a second full table scan; [known] stays a set lookup rather than O(n²)
+     * list containment.
+     */
+    suspend fun prune(
+        context: Context,
+        keep: Collection<String>,
+        knownUris: Set<String>? = null,
+    ) = withContext(fool.akza.foto.data.BackgroundWork.dispatcher) {
         runCatching {
             val db = helper(context).writableDatabase
-            val known = stamps(context).keys
-            val stale = known.filterNot { it in keep }
+            val known = knownUris ?: stamps(context).keys
+            val keepSet = if (keep is Set) keep else keep.toSet()
+            val stale = known.filterNot { it in keepSet }
             if (stale.isEmpty()) return@withContext
             db.beginTransaction()
             try {
@@ -281,7 +293,8 @@ object SimilarityStore {
     // -----------------------------------------------------------------------
     // Exclusions
 
-    suspend fun exclusions(context: Context): Exclusions = withContext(Dispatchers.IO) {
+    suspend fun exclusions(context: Context): Exclusions =
+        withContext(fool.akza.foto.data.BackgroundWork.dispatcher) {
         runCatching {
             val uris = HashSet<String>()
             val paths = HashSet<String>()

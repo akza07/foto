@@ -3,6 +3,7 @@ package fool.akza.foto.data.similarity
 import android.content.Context
 import android.net.Uri
 import fool.akza.foto.AppLog
+import fool.akza.foto.data.BackgroundWork
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.MediaRepository
 import fool.akza.foto.data.SettingsRepository
@@ -11,7 +12,6 @@ import fool.akza.foto.data.canonicalPath
 import fool.akza.foto.data.sortTimestampMs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -227,7 +227,7 @@ object SimilarityIndex {
         items: List<MediaItem>,
         algorithm: SimilarityAlgorithm,
         sensitivity: SimilaritySensitivity,
-    ): SimilaritySnapshot = withContext(Dispatchers.IO) {
+    ): SimilaritySnapshot = withContext(BackgroundWork.dispatcher) {
         try {
             buildSnapshot(context, items, algorithm, sensitivity)
         } catch (e: CancellationException) {
@@ -267,11 +267,12 @@ object SimilarityIndex {
             )
         }
 
-        // The pure-CPU grouping pass runs on Dispatchers.Default — not the IO
-        // pool the grid's thumbnail decoder shares. The progress hook turns the
-        // otherwise uncancellable bucket loop into a cooperative one, so a
-        // LaunchedEffect restart can abandon a stale pass within ~50 ms.
-        val (grouped, groups) = withContext(Dispatchers.Default) {
+        // The pure-CPU grouping pass runs on the shared low-priority pool, not
+        // the same-priority core the UI and visible-thumbnail work need. The
+        // progress hook turns the otherwise uncancellable bucket loop into a
+        // cooperative one, so a LaunchedEffect restart can abandon a stale pass
+        // within ~50 ms.
+        val (grouped, groups) = withContext(BackgroundWork.dispatcher) {
             val checkContext = currentCoroutineContext()
             val result = SimilarityGrouping.group(candidates, sensitivity.maxDistance) {
                 checkContext.ensureActive()

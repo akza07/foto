@@ -5,9 +5,12 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import fool.akza.foto.AppLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,7 +87,7 @@ object MetadataStore {
     }
 
     /** Indexed stamps keyed by URI. */
-    suspend fun stamps(context: Context): Map<String, String> = withContext(Dispatchers.IO) {
+    suspend fun stamps(context: Context): Map<String, String> = withContext(BackgroundWork.dispatcher) {
         runCatching {
             helper(context).readableDatabase.query(
                 ENTRY,
@@ -125,51 +128,56 @@ object MetadataStore {
      * letting the parallel readers commit on their own: the caller keeps writing
      * on one thread while the reads fan out.
      */
-    internal suspend fun upsertAll(context: Context, entries: List<Entry>) = withContext(Dispatchers.IO) {
+    internal suspend fun upsertAll(context: Context, entries: List<Entry>) =
+        withContext(BackgroundWork.writerDispatcher) {
         if (entries.isEmpty()) return@withContext
+        var clearWords: android.database.sqlite.SQLiteStatement? = null
+        var insertWord: android.database.sqlite.SQLiteStatement? = null
+        var insertLexicon: android.database.sqlite.SQLiteStatement? = null
         runCatching {
             val db = helper(context).writableDatabase
             val indexedAt = System.currentTimeMillis()
             db.beginTransaction()
             try {
-                val clearWords = db.compileStatement("DELETE FROM $WORD WHERE uri = ?")
-                val insertWord = db.compileStatement(
+                clearWords = db.compileStatement("DELETE FROM $WORD WHERE uri = ?")
+                insertWord = db.compileStatement(
                     "INSERT OR REPLACE INTO $WORD(word, uri, weight) VALUES(?, ?, ?)",
                 )
-                val insertLexicon = db.compileStatement(
+                insertLexicon = db.compileStatement(
                     "INSERT OR IGNORE INTO $LEXICON(word) VALUES(?)",
                 )
+                val values = ContentValues()
                 // A wave shares most of its words (same camera, same album), so the
                 // lexicon is filled once per distinct word rather than once per file.
                 val waveWords = LinkedHashSet<String>()
                 entries.forEach { entry ->
                     val uri = entry.item.uri.toString()
+                    values.clear()
+                    values.put("uri", uri)
+                    values.put("display_name", entry.item.displayName)
+                    values.put("bucket_name", entry.item.bucketName)
+                    values.put("mime_type", entry.item.mimeType)
+                    values.put("stamp", entry.stamp)
+                    values.put("indexed_at", indexedAt)
                     db.insertWithOnConflict(
                         ENTRY,
                         null,
-                        ContentValues().apply {
-                            put("uri", uri)
-                            put("display_name", entry.item.displayName)
-                            put("bucket_name", entry.item.bucketName)
-                            put("mime_type", entry.item.mimeType)
-                            put("stamp", entry.stamp)
-                            put("indexed_at", indexedAt)
-                        },
+                        values,
                         SQLiteDatabase.CONFLICT_REPLACE,
                     )
-                    clearWords.bindString(1, uri)
-                    clearWords.executeUpdateDelete()
+                    clearWords!!.bindString(1, uri)
+                    clearWords!!.executeUpdateDelete()
                     entry.words.forEach { word ->
-                        insertWord.bindString(1, word.word)
-                        insertWord.bindString(2, uri)
-                        insertWord.bindLong(3, word.weight.toLong())
-                        insertWord.executeInsert()
+                        insertWord!!.bindString(1, word.word)
+                        insertWord!!.bindString(2, uri)
+                        insertWord!!.bindLong(3, word.weight.toLong())
+                        insertWord!!.executeInsert()
                         waveWords.add(word.word)
                     }
                 }
                 waveWords.forEach { word ->
-                    insertLexicon.bindString(1, word)
-                    insertLexicon.executeInsert()
+                    insertLexicon!!.bindString(1, word)
+                    insertLexicon!!.executeInsert()
                 }
                 db.setTransactionSuccessful()
             } finally {
@@ -178,6 +186,9 @@ object MetadataStore {
         }.onFailure {
             AppLog.w("metadata: write failed for ${entries.size} entries", it)
         }
+        clearWords?.close()
+        insertWord?.close()
+        insertLexicon?.close()
     }
 
     /**
@@ -192,23 +203,27 @@ object MetadataStore {
         withContext(Dispatchers.IO) {
             val tags = tokenizeForSearch(rawQuery).distinct().take(MaxQueryTokens)
             if (tags.isEmpty()) return@withContext emptyList()
-            runCatching {
+            try {
                 val db = helper(context).readableDatabase
                 var ranked: Map<String, Int>? = null
                 for (tag in tags) {
+                    currentCoroutineContext().ensureActive()
                     val scores = scoresForTag(db, tag)
-                    if (scores.isEmpty()) return@runCatching emptyList()
+                    if (scores.isEmpty()) return@withContext emptyList()
                     val next = ranked?.let { intersectScores(it, scores) } ?: scores
-                    if (next.isEmpty()) return@runCatching emptyList()
+                    if (next.isEmpty()) return@withContext emptyList()
                     ranked = next
                 }
                 ranked.orEmpty()
                     .map { (uri, score) -> Hit(uri, score) }
                     .sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.uri })
                     .take(MaxHits)
-            }.onFailure {
-                AppLog.w("metadata: search failed", it)
-            }.getOrDefault(emptyList())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.w("metadata: search failed", e)
+                emptyList()
+            }
         }
 
     /** Keeps the files both tags matched, adding up what each tag contributes. */
@@ -222,7 +237,7 @@ object MetadataStore {
     }
 
     /** uri → best score [tag] reaches for that file, or empty when it matches none. */
-    private fun scoresForTag(db: SQLiteDatabase, tag: String): Map<String, Int> {
+    private suspend fun scoresForTag(db: SQLiteDatabase, tag: String): Map<String, Int> {
         val prefixWords = wordsWithPrefix(db, tag)
         if (prefixWords.isNotEmpty()) return scoresForWords(db, tag, prefixWords, fuzzy = false)
         // Typos only matter when the prefix scan found nothing, which is exactly
@@ -236,14 +251,16 @@ object MetadataStore {
      * Scores every file carrying one of [words] in SQL, so ranking never pulls
      * the matching rows back: one row per file, best tag strength already kept.
      */
-    private fun scoresForWords(
+    private suspend fun scoresForWords(
         db: SQLiteDatabase,
         tag: String,
         words: List<String>,
         fuzzy: Boolean,
     ): Map<String, Int> {
         val out = HashMap<String, Int>()
+        var scanned = 0
         for (chunk in words.chunked(400)) {
+            currentCoroutineContext().ensureActive()
             val placeholders = chunk.joinToString(",") { "?" }
             // A fuzzy word matched by definition; a prefix-range word is exact
             // when it equals the tag and a prefix otherwise.
@@ -262,6 +279,7 @@ object MetadataStore {
                     val uri = cursor.getString(0)
                     val value = cursor.getInt(1)
                     if (value > (out[uri] ?: 0)) out[uri] = value
+                    if ((++scanned and 1023) == 0) currentCoroutineContext().ensureActive()
                 }
             }
         }
@@ -269,7 +287,7 @@ object MetadataStore {
     }
 
     /** Distinct indexed words that start with [token]. */
-    private fun wordsWithPrefix(db: SQLiteDatabase, token: String): List<String> =
+    private suspend fun wordsWithPrefix(db: SQLiteDatabase, token: String): List<String> =
         db.rawQuery(
             "SELECT word FROM $LEXICON WHERE word >= ? AND word < ? LIMIT $MaxWordsPerToken",
             arrayOf(token, token + '\uFFFF'),
@@ -284,7 +302,7 @@ object MetadataStore {
      * runs when the prefix scan found nothing, which is exactly the "I mistyped
      * it" case.
      */
-    private fun wordsWithinEdits(db: SQLiteDatabase, token: String): List<String> {
+    private suspend fun wordsWithinEdits(db: SQLiteDatabase, token: String): List<String> {
         val budget = maxEditsFor(token)
         if (budget == 0) return emptyList()
         // Literals, not bound arguments: rawQuery binds everything as TEXT, and
@@ -298,7 +316,9 @@ object MetadataStore {
             null,
         ).use { cursor ->
             buildList {
+                var scanned = 0
                 while (cursor.moveToNext()) {
+                    if ((++scanned and 255) == 0) currentCoroutineContext().ensureActive()
                     val word = cursor.getString(0)
                     if (matchToken(token, word) == TokenMatch.FUZZY) {
                         add(word)
@@ -381,7 +401,8 @@ object MetadataStore {
     }
 
     /** Drops rows for files that no longer exist in the library. */
-    suspend fun prune(context: Context, keep: Collection<String>) = withContext(Dispatchers.IO) {
+    suspend fun prune(context: Context, keep: Collection<String>) =
+        withContext(BackgroundWork.dispatcher) {
         runCatching {
             val db = helper(context).writableDatabase
             val indexed = db.query(ENTRY, arrayOf("uri"), null, null, null, null, null)
@@ -390,16 +411,25 @@ object MetadataStore {
                         while (cursor.moveToNext()) add(cursor.getString(0))
                     }
                 }
-            (indexed - keep.toSet()).chunked(400).forEach { chunk ->
-                val placeholders = chunk.joinToString(",") { "?" }
-                db.delete(ENTRY, "uri IN ($placeholders)", chunk.toTypedArray())
-                db.delete(WORD, "uri IN ($placeholders)", chunk.toTypedArray())
+            val keepSet = if (keep is Set) keep else keep.toSet()
+            val stale = indexed - keepSet
+            if (stale.isEmpty()) return@withContext
+            db.beginTransaction()
+            try {
+                stale.chunked(400).forEach { chunk ->
+                    val placeholders = chunk.joinToString(",") { "?" }
+                    db.delete(ENTRY, "uri IN ($placeholders)", chunk.toTypedArray())
+                    db.delete(WORD, "uri IN ($placeholders)", chunk.toTypedArray())
+                }
+                // Words orphaned by the deletes above must not keep matching.
+                db.execSQL(
+                    "DELETE FROM $LEXICON WHERE NOT EXISTS " +
+                        "(SELECT 1 FROM $WORD WHERE $WORD.word = $LEXICON.word)",
+                )
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-            // Words orphaned by the deletes above must not keep matching.
-            db.execSQL(
-                "DELETE FROM $LEXICON WHERE NOT EXISTS " +
-                    "(SELECT 1 FROM $WORD WHERE $WORD.word = $LEXICON.word)",
-            )
         }.onFailure {
             AppLog.w("metadata: prune failed", it)
         }

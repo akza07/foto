@@ -166,15 +166,16 @@ internal object SimilarityGrouping {
             membersByRoot.getOrPut(unionFind.find(index)) { ArrayList(2) }.add(index)
         }
 
+        // Quality is a log-based formula; compute it once per photo rather than
+        // on every comparator call while sorting each cluster.
+        val quality = DoubleArray(items.size) { items[it].qualityScore }
         val groups = membersByRoot.values
             .filter { it.size >= 2 }
             .map { indices ->
-                val members = indices
-                    .map { items[it] }
-                    .sortedWith(
-                        compareByDescending<SimilarityCandidate> { it.qualityScore }
-                            .thenBy { it.uri },
-                    )
+                val ordered = indices.sortedWith(
+                    compareByDescending<Int> { quality[it] }.thenBy { items[it].uri },
+                )
+                val members = ordered.map { items[it] }
                 val best = members.first()
                 val closest = members.drop(1).minOf { PerceptualHash.hamming(best.hash, it.hash) }
                 CandidateGroup(members = members, matchDistance = closest)

@@ -192,8 +192,11 @@ fun VideoPosterThumb(
         if (loaded != null) {
             VideoPosterMemory.put(item, loaded)
             // Persist the poster so next open (even after restart) is instant.
-            if (!VideoFrameCache.hasFreshPoster(context, item.uri, stamp)) {
-                VideoFrameCache.save(context, item.uri, loaded, stamp)
+            // Freshness checks and the JPEG write touch disk; keep them off main.
+            withContext(Dispatchers.IO) {
+                if (!VideoFrameCache.hasFreshPoster(context, item.uri, stamp)) {
+                    VideoFrameCache.save(context, item.uri, loaded, stamp)
+                }
             }
             poster = loaded
             // The bitmap is already decoded, so the placeholder is free — but

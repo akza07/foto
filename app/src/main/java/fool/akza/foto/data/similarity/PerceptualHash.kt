@@ -91,15 +91,17 @@ internal object PerceptualHash {
      * uniform hash instead of random bits.
      */
     fun pHash(gray: IntArray): Long {
-        // Rows: 32 rows × 8 frequencies out of 32 samples.
-        val rows = Array(GRID) { DoubleArray(8) }
+        // Rows: 32 rows × 8 frequencies out of 32 samples, flat so a pass over
+        // thousands of photos doesn't allocate 32 small arrays per photo.
+        val rows = DoubleArray(GRID * 8)
         for (y in 0 until GRID) {
             val rowOffset = y * GRID
+            val outOffset = y * 8
             for (k in 0 until 8) {
                 val weights = DctCosines[k]
                 var sum = 0.0
                 for (x in 0 until GRID) sum += gray[rowOffset + x] * weights[x]
-                rows[y][k] = sum
+                rows[outOffset + k] = sum
             }
         }
 
@@ -109,7 +111,7 @@ internal object PerceptualHash {
             for (v in 0 until 8) {
                 val weights = DctCosines[v]
                 var sum = 0.0
-                for (y in 0 until GRID) sum += rows[y][k] * weights[y]
+                for (y in 0 until GRID) sum += rows[y * 8 + k] * weights[y]
                 coefficients[v * 8 + k] = sum
             }
         }

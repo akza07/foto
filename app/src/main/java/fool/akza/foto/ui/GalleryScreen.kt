@@ -17,9 +17,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -194,6 +196,8 @@ import android.content.IntentSender
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -424,8 +428,9 @@ fun GalleryScreen(
     // Similarity smart tile, refreshed when the index or the matching settings
     // change. The album grid only needs the headline count and one preview, so
     // this is the same snapshot the similarity screen builds, taken early.
-    val similarityVersion by SimilarityStore.version.collectAsState()
-    val similarityGeneration by SimilarityIndexer.generation.collectAsState()
+    // Version/generation flows are collected inside the effect below rather
+    // than at this scope: collecting them here recomposed the whole gallery on
+    // every indexer invalidation.
     // Indexing progress is read lazily at the similarity tile (see the
     // similarityIndexing lambda passed to MainGalleryGrid) instead of being
     // collected here: a StateFlow collected at this scope would recompose the
@@ -564,12 +569,14 @@ fun GalleryScreen(
         } else {
             emptyList()
         }
-        val levels = buildDirectoryHierarchy(
-            loaded.allItems,
-            appSettings.sortOrder,
-            selectedRoots,
-            context.getString(R.string.folder_storage),
-        )
+        val levels = withContext(Dispatchers.Default) {
+            buildDirectoryHierarchy(
+                loaded.allItems,
+                appSettings.sortOrder,
+                selectedRoots,
+                context.getString(R.string.folder_storage),
+            )
+        }
         GallerySnapshot.write(
             context,
             // `copy` keeps the timeline items the scan just returned: without
@@ -616,10 +623,13 @@ fun GalleryScreen(
     val metadataIndexVersion by MetadataStore.version.collectAsState()
     LaunchedEffect(visibleContent, metadataIndexVersion) {
         val snapshot = visibleContent ?: return@LaunchedEffect
-        snapshot.folders.forEach { folder ->
-            folder.previews.forEach { item -> ThumbCache.enqueueIfMissing(item) }
+        // Disk freshness checks / enqueues run on the cache's background worker
+        // instead of syscall-by-syscall on the main thread.
+        val visiblePreviews = buildList {
+            snapshot.folders.forEach { addAll(it.previews) }
+            addAll(snapshot.looseItems)
         }
-        snapshot.looseItems.forEach { item -> ThumbCache.enqueueIfMissing(item) }
+        ThumbCache.enqueueVisibleIfMissing(visiblePreviews)
 
         // Keep the open album in sync with the reloaded content so its header
         // count and cover previews reflect a delete immediately.
@@ -630,10 +640,15 @@ fun GalleryScreen(
         // AoT warm every item in every folder (deduped, chunked, capped).
         // `load` already returned every item it grouped (folders only keep their
         // three newest covers), so re-querying each bucket here was pure waste —
-        // one query per album, on the thread thumbnails needed.
-        val loaded = snapshot.allItems
-            .filterNot { it.isExcluded(removedUris, removedPaths) }
-            .distinctBy { it.uri }
+        // one query per album, on the thread thumbnails needed. The filter/dedupe
+        // walk runs off the main thread too: it allocates a full library list.
+        val suppressedUris = removedUris
+        val suppressedPaths = removedPaths
+        val loaded = withContext(Dispatchers.Default) {
+            snapshot.allItems
+                .filterNot { it.isExcluded(suppressedUris, suppressedPaths) }
+                .distinctBy { it.uri }
+        }
         allItems = loaded
         ThumbCache.enqueueAllIfMissing(loaded.take(CACHE_WARM_CAP))
         // Blurhash placeholders for the rest of the library (the warm pass above
@@ -642,62 +657,69 @@ fun GalleryScreen(
         // finishes long before the user scrolls to an album. Tiles that still
         // beat it ask for their own (see `Thumb`).
         ThumbCache.enqueuePlaceholders(loaded.drop(CACHE_WARM_CAP))
+    }
 
-        // Keep the metadata search index in step with the library. Incremental
-        // and throttled: only files whose stamp changed are read. A provisional
-        // snapshot only carries the first screen, so that pass must not prune —
-        // doing so deleted every row it did not see, and the real scan then read
-        // the whole library again on every launch.
-        MetadataIndexer.sync(context, loaded, complete = !snapshot.provisional)
+    // Keep the metadata search index in step with the library. Incremental and
+    // throttled: only files whose stamp changed are read. A provisional snapshot
+    // only carries the first screen, so that pass must not prune — doing so
+    // deleted every row it did not see, and the real scan then read the whole
+    // library again on every launch. Kept in its own effect so thumbnail
+    // preparation never waits on (or cancels) the index pass.
+    LaunchedEffect(allItems, metadataIndexVersion, visibleContent?.provisional) {
+        if (allItems.isEmpty()) return@LaunchedEffect
+        MetadataIndexer.sync(context, allItems, complete = visibleContent?.provisional != true)
     }
 
     // Keep the similarity signatures in step with the library, for the same
     // reason and with the same incremental stamp check as the metadata index.
-    LaunchedEffect(
-        allItems,
-        similarityVersion,
-        appSettings.similarityIndexing,
-    ) {
+    // Store version is observed inside the effect; it used to be a composition
+    // state key, so every completed pass's prune bumped invalidated the gallery.
+    LaunchedEffect(allItems, appSettings.similarityIndexing, visibleContent?.provisional) {
         if (!appSettings.similarityIndexing || allItems.isEmpty()) return@LaunchedEffect
-        SimilarityIndexer.sync(
-            context,
-            allItems,
-            complete = visibleContent?.provisional != true,
-        )
+        SimilarityStore.version.collect {
+            SimilarityIndexer.sync(
+                context,
+                allItems,
+                complete = visibleContent?.provisional != true,
+            )
+        }
     }
 
     // The albums tile. Comparing hashes is cheap relative to hashing, but it
     // still walks the library, so it runs off a change in the index or in the
-    // settings — never on a recomposition.
+    // settings — never on a recomposition. Version/generation are combined in
+    // the effect instead of collected at screen scope.
     LaunchedEffect(
-        similarityVersion,
-        similarityGeneration,
         appSettings.similarityAlgorithm,
         appSettings.similaritySensitivity,
         appSettings.similarityIndexing,
         allItems,
     ) {
-        // Grouping walks the whole library, so it must not pile onto a pass
-        // that is already hashing every photo, nor restart per version bump:
-        // wait for the indexer to go quiet, then debounce so a flurry of store
-        // writes coalesces into one rebuild. The completed pass bumps
-        // [SimilarityIndexer.generation], which re-runs this effect anyway.
-        if (SimilarityIndexer.progress.value.isIndexing) return@LaunchedEffect
-        delay(250)
-        similarityTile = if (!appSettings.similarityIndexing) {
-            SimilarityTileState(groupCount = 0, disabled = true)
-        } else {
-            val snapshot = SimilarityIndex.snapshot(
-                context = context,
-                items = allItems,
-                algorithm = appSettings.similarityAlgorithm,
-                sensitivity = appSettings.similaritySensitivity,
-            )
-            SimilarityTileState(
-                groupCount = snapshot.groups.size,
-                preview = snapshot.groups.firstOrNull()?.best,
-            )
+        if (!appSettings.similarityIndexing) {
+            similarityTile = SimilarityTileState(groupCount = 0, disabled = true)
+            return@LaunchedEffect
         }
+        combine(SimilarityStore.version, SimilarityIndexer.generation) { _, _ -> Unit }
+            .collectLatest {
+                // Grouping walks the whole library, so it must not pile onto a
+                // pass that is already hashing every photo, nor restart per
+                // version bump: wait until the indexer is quiet, then debounce
+                // so a flurry of writes coalesces into one rebuild.
+                do {
+                    SimilarityIndexer.awaitQuiet()
+                    delay(250)
+                } while (SimilarityIndexer.progress.value.isIndexing)
+                val snapshot = SimilarityIndex.snapshot(
+                    context = context,
+                    items = allItems,
+                    algorithm = appSettings.similarityAlgorithm,
+                    sensitivity = appSettings.similaritySensitivity,
+                )
+                similarityTile = SimilarityTileState(
+                    groupCount = snapshot.groups.size,
+                    preview = snapshot.groups.firstOrNull()?.best,
+                )
+            }
     }
 
     val closeFolder = {
@@ -1011,8 +1033,8 @@ fun GalleryScreen(
         // Drop the deleted files' cached previews. Without this a file later
         // created at the same URI (SAF document URIs are path-stable) would
         // render the deleted content, and the cache would hold orphans.
+        ThumbCache.evictAll(deletedUris)
         deletedItems.forEach { item ->
-            ThumbCache.evict(item.uri)
             VideoPosterMemory.remove(item.uri)
         }
         // Insights should not keep ranking files that no longer exist (and the
@@ -1685,8 +1707,10 @@ fun GalleryScreen(
         ) {
             SimilarityScreen(
                 // The index covers the whole library, so the screen resolves its
-                // groups against every item rather than the open folder.
-                items = rootGalleryContent?.allItems.orEmpty(),
+                // groups against every item rather than the open folder. Use the
+                // same canonical list as the smart-tile effect so both callers
+                // share one snapshot cache slot instead of thrashing it.
+                items = allItems,
                 onBack = {
                     showSimilarity = false
                     // A fresh open re-derives from the index, so the
@@ -1780,6 +1804,18 @@ fun GalleryScreen(
                 minTileSize = appSettings.gridSize.minTileDp.dp,
                 onTilePositioned = registerTileRect,
                 onTileDisposed = unregisterTileRect,
+                selectionPlacement = selectionPlacement,
+                allowSharing = appSettings.allowSharing,
+                onDeleteItems = { items -> trashAndDelete(items) },
+                onCopyItems = { items ->
+                    pendingCopy = items
+                    treePicker.launch(null)
+                },
+                onMoveItems = { items ->
+                    pendingMove = items
+                    treePicker.launch(null)
+                },
+                onShareItems = { items -> shareItems(items) },
             )
         }
 
@@ -3461,6 +3497,7 @@ private fun FolderStack(previews: List<MediaItem>, modifier: Modifier = Modifier
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ImageTile(
     item: MediaItem,
@@ -3468,6 +3505,7 @@ internal fun ImageTile(
     modifier: Modifier = Modifier,
     selection: SelectionState = SelectionState(),
     onToggleSelect: (MediaItem) -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
     onTilePositioned: (Uri, Rect) -> Unit = { _, _ -> },
     onTileDisposed: (Uri) -> Unit = {},
 ) {
@@ -3481,6 +3519,34 @@ internal fun ImageTile(
     val selectionSuffix = stringResource(
         if (isSelected) R.string.a11y_selected else R.string.a11y_not_selected,
     )
+    val interactionSource = remember { MutableInteractionSource() }
+    val tapModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = {
+                if (isSelecting) {
+                    onToggleSelect(item)
+                } else {
+                    onClick(coordsRef[0]?.boundsInWindow() ?: Rect.Zero)
+                }
+            },
+            onLongClick = {
+                if (isSelecting) onToggleSelect(item) else onLongClick()
+            },
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+        ) {
+            if (isSelecting) {
+                onToggleSelect(item)
+            } else {
+                onClick(coordsRef[0]?.boundsInWindow() ?: Rect.Zero)
+            }
+        }
+    }
 
     // Pairs with onTilePositioned so an off-screen tile never leaves a stale rect.
     DisposableEffect(item.uri) {
@@ -3503,17 +3569,9 @@ internal fun ImageTile(
                     if (isSelecting) append(selectionSuffix)
                 }
             }
-            // Tap only: the grid owns long-press + glide selection.
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                if (isSelecting) {
-                    onToggleSelect(item)
-                } else {
-                    onClick(coordsRef[0]?.boundsInWindow() ?: Rect.Zero)
-                }
-            },
+            // Tap only by default; grids own long-press + glide selection.
+            // Search passes onLongClick to enter selection on a single tile.
+            .then(tapModifier),
     ) {
         // The photo sits inside a 4dp recessed well, matte corners 12dp.
         Box(

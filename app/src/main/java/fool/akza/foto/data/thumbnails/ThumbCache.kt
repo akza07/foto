@@ -12,6 +12,7 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import coil3.video.videoFramePercent
 import fool.akza.foto.AppLog
+import fool.akza.foto.data.BackgroundWork
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.previewStamp
 import java.io.File
@@ -59,12 +60,11 @@ object ThumbCache {
     private const val THUMB_CACHE_DIR = "thumb_cache"
 
     /**
-     * Thumbnails decoding at once during a warm pass. Decoding a full-size photo
-     * down to a tile is CPU work, so the useful width is roughly the core count;
-     * the ceiling leaves headroom for the grid, which asks Coil for the same
-     * decoders while the user scrolls.
+     * Thumbnails decoding at once during a warm pass. Kept within the shared
+     * background budget: the grid's own visible-tile requests take priority,
+     * and background warming must not turn into a decode storm.
      */
-    private val ImageWorkers = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+    private val ImageWorkers = BackgroundWork.parallelism
 
     /**
      * Video posters at once. Each one holds a `MediaMetadataRetriever` and a full
@@ -75,10 +75,10 @@ object ThumbCache {
     /**
      * Blurhash placeholders at once during the backfill pass. A placeholder is
      * one small JPEG read plus a 4×3 transform (no full-size decode), so it is
-     * I/O bound and finishes quickly — running wider than the thumbnail pool is
-     * what makes the whole library's placeholders land in a second or two.
+     * I/O bound; staying inside the shared background budget keeps it from
+     * competing with metadata/similarity passes or the UI.
      */
-    private val PlaceholderWorkers = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+    private val PlaceholderWorkers = BackgroundWork.parallelism
 
     /** Items handed to the backfill queue at a time, bounding bursty memory. */
     private const val PlaceholderBatch = 32
@@ -133,13 +133,15 @@ object ThumbCache {
     val progress: StateFlow<Progress> = _progress.asStateFlow()
 
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+        SupervisorJob() + BackgroundWork.dispatcher + CoroutineExceptionHandler { _, e ->
             // Every task here is derived cache work; a failure must degrade to a
             // cache miss, never take the process down through an uncaught throw.
             AppLog.w("thumbnails: background task failed", e)
         },
     )
     private var diskCache: DiskCache? = null
+    private var warmJob: Job? = null
+    private var visibleJob: Job? = null
 
     /** Placeholder keys with a derivation in flight, so scroll doesn't repeat it. */
     private val placeholderInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -292,6 +294,25 @@ object ThumbCache {
      * MediaStore ids can be reused) would render the deleted file's preview.
      */
     fun evict(uri: Uri) {
+        evictNow(uri)
+        _generation.value += 1
+    }
+
+    /**
+     * Batch eviction for a deleted selection. File/cache deletes run on the
+     * background worker and bump the generation once for the whole batch
+     * instead of blocking the main thread and recomposing per item.
+     */
+    fun evictAll(uris: Collection<Uri>) {
+        if (uris.isEmpty()) return
+        val snapshot = uris.toList()
+        scope.launch {
+            snapshot.forEach { evictNow(it) }
+            _generation.value += 1
+        }
+    }
+
+    private fun evictNow(uri: Uri) {
         val keys = setOfNotNull(itemKeyByUri.remove(uri)?.key)
         keys.forEach { key ->
             try { thumbFile(key).delete() } catch (_: Exception) {}
@@ -323,7 +344,6 @@ object ThumbCache {
             }
             try { VideoFrameCache.evict(ctx, uri) } catch (_: Exception) {}
         }
-        _generation.value += 1
     }
 
     /** Loads a persisted thumbnail JPEG, or null if missing/corrupt. */
@@ -386,6 +406,22 @@ object ThumbCache {
     }
 
     /**
+     * Disk freshness checks for the visible grid's folder covers and loose
+     * items. Runs on the background worker so a large first screen never pays
+     * hundreds of metadata/file syscalls on the main thread.
+     */
+    fun enqueueVisibleIfMissing(items: List<MediaItem>) {
+        if (shutdown || !initialized || items.isEmpty()) return
+        visibleJob?.cancel()
+        visibleJob = scope.launch {
+            items.forEach { item ->
+                if (shutdown) return@launch
+                enqueueIfMissing(item)
+            }
+        }
+    }
+
+    /**
      * Enqueues thumbnails for a batch of items (the AoT warm-up pass) with a
      * per-URI dedupe and rate-limited chunking so a large library doesn't
      * thrash the disk/CPU. Items already on disk are skipped and don't count
@@ -403,7 +439,8 @@ object ThumbCache {
         if (shutdown || !initialized) return
         val ctx = appContext ?: return
 
-        scope.launch {
+        warmJob?.cancel()
+        warmJob = scope.launch {
             val startedAt = System.currentTimeMillis()
             val before = snapshot()
             // Two bounded pools instead of a coroutine per item: images are a
@@ -414,8 +451,12 @@ object ThumbCache {
             val images = Channel<MediaItem>(capacity = ImageWorkers * 4)
             val videos = Channel<MediaItem>(capacity = VideoWorkers * 2)
             val workers = buildList {
-                repeat(ImageWorkers) { add(launch(Dispatchers.IO) { warmFrom(images, ctx) }) }
-                repeat(VideoWorkers) { add(launch(Dispatchers.IO) { warmFrom(videos, ctx) }) }
+                repeat(ImageWorkers) {
+                    add(launch(BackgroundWork.dispatcher) { warmFrom(images, ctx) })
+                }
+                repeat(VideoWorkers) {
+                    add(launch(BackgroundWork.dispatcher) { warmFrom(videos, ctx) })
+                }
             }
             try {
                 // Dedupe by URI here (cheap), leave the on-disk checks to the
@@ -470,7 +511,7 @@ object ThumbCache {
                 val derived = AtomicInteger(0)
                 val queue = Channel<List<MediaItem>>(capacity = PlaceholderWorkers * 2)
                 val workers = List(PlaceholderWorkers) {
-                    launch(Dispatchers.IO) {
+                    launch(BackgroundWork.dispatcher) {
                         for (batch in queue) {
                             for (item in batch) {
                                 if (shutdown) return@launch
@@ -545,7 +586,7 @@ object ThumbCache {
     suspend fun persistPlaceholder(item: MediaItem, bitmap: android.graphics.Bitmap) {
         if (shutdown || !initialized) return
         val ctx = appContext ?: return
-        withContext(Dispatchers.IO) {
+        withContext(BackgroundWork.dispatcher) {
             val hash = BlurHashBitmaps.encode(bitmap) ?: return@withContext
             BlurHashStore.put(ctx, keyFor(item), hash)
         }
@@ -894,6 +935,8 @@ object ThumbCache {
     private val totalLock = Any()
     private var pendingTotal = 0
     private var pendingDone = 0
+    private var lastProgressEmitAt = 0L
+    private const val ProgressPublishMs = 100L
 
     private fun bumpTotal() {
         synchronized(totalLock) {
@@ -910,6 +953,10 @@ object ThumbCache {
     }
 
     private fun emit() {
+        val now = System.currentTimeMillis()
+        val finished = pendingDone >= pendingTotal
+        if (!finished && now - lastProgressEmitAt < ProgressPublishMs) return
+        lastProgressEmitAt = now
         _progress.value = Progress(total = pendingTotal, done = pendingDone)
     }
 

@@ -4,12 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import fool.akza.foto.AppLog
+import fool.akza.foto.data.BackgroundWork
 import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.canonicalDirPath
 import fool.akza.foto.data.canonicalPath
 import fool.akza.foto.data.previewStamp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,11 +17,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Fills [SimilarityStore] with a perceptual signature per photo.
@@ -47,14 +49,11 @@ object SimilarityIndexer {
     private const val DecodeLongEdgePx = 64
 
     /**
-     * Photos hashed at once. The work per photo is one sampled decode plus a
-     * 32×32 DCT, so this tracks roughly half the core count — capped at 4 and
-     * never below 2 — and deliberately leaves the other half of the machine to
-     * the UI thread and the grid's own thumbnail decoder, which also runs on
-     * Dispatchers.IO.
+     * Photos hashed at once. The shared low-priority pool already caps total
+     * background concurrency; workers also stay within it so a pass never
+     * queues a crowd of decoders behind itself.
      */
-    private val MaxParallelism =
-        (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+    private val MaxParallelism = BackgroundWork.parallelism
 
     private const val WriteBatchSize = 64
     private const val ProgressPublishMs = 100L
@@ -89,7 +88,7 @@ object SimilarityIndexer {
         items: List<MediaItem>,
         complete: Boolean = true,
     ): Int = mutex.withLock {
-        withContext(Dispatchers.IO) {
+        withContext(BackgroundWork.dispatcher) {
             try {
                 index(context, items, complete)
             } catch (e: CancellationException) {
@@ -115,6 +114,15 @@ object SimilarityIndexer {
         _generation.value += 1
     }
 
+    /**
+     * Suspends until no fingerprinting pass is running. Grouping callers use
+     * this instead of sampling [progress] once before a debounce, so a pass
+     * that starts during the delay still defers the grouping work.
+     */
+    suspend fun awaitQuiet() {
+        progress.first { !it.isIndexing }
+    }
+
     private suspend fun index(
         context: Context,
         items: List<MediaItem>,
@@ -130,10 +138,12 @@ object SimilarityIndexer {
 
         val known = SimilarityStore.stamps(context)
         val pending = images.filter { known[it.uri.toString()] != it.previewStamp() }
+        val keepUris = HashSet<String>(images.size)
+        images.forEach { keepUris.add(it.uri.toString()) }
 
         if (pending.isEmpty()) {
             if (shouldPrune(complete, images.size)) {
-                SimilarityStore.prune(context, images.map { it.uri.toString() })
+                SimilarityStore.prune(context, keepUris, known.keys)
             }
             _progress.value = Progress()
             return 0
@@ -141,7 +151,8 @@ object SimilarityIndexer {
 
         _progress.value = Progress(total = pending.size, done = 0)
         val done = AtomicInteger(0)
-        val parallelism = MinParallelism.coerceAtMost(pending.size)
+        val parallelism = workerCount(pending.size)
+        val lastPublishAt = AtomicLong(0L)
 
         // Workers flush their own batches under a write lock instead of feeding a
         // single writer over a channel. The channel version had a fatal shape: the
@@ -151,38 +162,40 @@ object SimilarityIndexer {
         // LaunchedEffect — which crashes the process. There is no channel to close
         // here, so the failure mode cannot exist, and the code is shorter.
         val total = pending.size
-        coroutineScope {
-            val writeLock = Mutex()
-            val queue = Channel<MediaItem>(capacity = parallelism * 2)
-            repeat(parallelism) {
-                launch(Dispatchers.IO) {
-                    val batch = ArrayList<SimilarityStore.Entry>(WriteBatchSize)
-                    var lastPublish = 0L
-                    for (item in queue) {
-                        currentCoroutineContext().ensureActive()
-                        val signature = readSignature(context, item)
-                        if (signature != null) {
-                            batch += SimilarityStore.Entry(item.uri.toString(), signature)
+        try {
+            coroutineScope {
+                val writeLock = Mutex()
+                val queue = Channel<MediaItem>(capacity = parallelism * 2)
+                repeat(parallelism) {
+                    launch(BackgroundWork.dispatcher) {
+                        val batch = ArrayList<SimilarityStore.Entry>(WriteBatchSize)
+                        for (item in queue) {
+                            currentCoroutineContext().ensureActive()
+                            val signature = readSignature(context, item)
+                            if (signature != null) {
+                                batch += SimilarityStore.Entry(item.uri.toString(), signature)
+                            }
+                            if (batch.size >= WriteBatchSize) {
+                                flush(context, batch, writeLock, total, done, lastPublishAt)
+                            }
                         }
-                        if (batch.size >= WriteBatchSize) {
-                            lastPublish = flush(
-                                context, batch, writeLock, total, done, lastPublish,
-                            )
-                        }
+                        flush(context, batch, writeLock, total, done, lastPublishAt)
                     }
-                    flush(context, batch, writeLock, total, done, lastPublish)
                 }
+                for (item in pending) queue.send(item)
+                queue.close()
             }
-            for (item in pending) queue.send(item)
-            queue.close()
-        }
 
-        if (shouldPrune(complete, images.size)) {
-            SimilarityStore.prune(context, images.map { it.uri.toString() })
+            if (shouldPrune(complete, images.size)) {
+                SimilarityStore.prune(context, keepUris, known.keys)
+            }
+            _generation.value += 1
+            return done.get()
+        } finally {
+            // Cancellation or a failed pass must not leave the progress gate
+            // latched on, or snapshot rebuilds wait forever for it to go quiet.
+            _progress.value = Progress()
         }
-        _progress.value = Progress()
-        _generation.value += 1
-        return done.get()
     }
 
     /**
@@ -198,21 +211,29 @@ object SimilarityIndexer {
         writeLock: Mutex,
         total: Int,
         done: AtomicInteger,
-        lastPublish: Long,
-    ): Long {
-        if (batch.isEmpty()) return lastPublish
+        lastPublishAt: AtomicLong,
+    ) {
+        if (batch.isEmpty()) return
         val entries = ArrayList(batch)
         batch.clear()
         writeLock.withLock { SimilarityStore.upsertAll(context, entries) }
         done.addAndGet(entries.size)
-        return publish(total, done.get(), lastPublish)
+        publish(total, done.get(), lastPublishAt)
     }
 
-    private fun publish(total: Int, done: Int, lastPublish: Long): Long {
+    /**
+     * One shared throttle across all workers instead of one clock per worker:
+     * otherwise N workers each emit once per window and multiply progress-driven
+     * recompositions.
+     */
+    private fun publish(total: Int, done: Int, lastPublishAt: AtomicLong) {
         val now = System.currentTimeMillis()
-        if (lastPublish != 0L && now - lastPublish < ProgressPublishMs) return lastPublish
+        while (true) {
+            val last = lastPublishAt.get()
+            if (last != 0L && now - last < ProgressPublishMs) return
+            if (lastPublishAt.compareAndSet(last, now)) break
+        }
         _progress.value = Progress(total = total, done = done)
-        return now
     }
 
     /**
@@ -290,7 +311,11 @@ object SimilarityIndexer {
     internal fun shouldPrune(complete: Boolean, itemCount: Int): Boolean =
         complete && itemCount > 0
 
-    private const val MinParallelism = 2
+    /** Worker count for a pass of [pending] photos, capped by the shared budget. */
+    internal fun workerCount(
+        pending: Int,
+        maxWorkers: Int = MaxParallelism,
+    ): Int = if (pending <= 0) 0 else pending.coerceAtMost(maxWorkers.coerceAtLeast(1))
 }
 
 /**

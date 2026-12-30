@@ -45,7 +45,7 @@ object BlurHashStore {
     private const val SUFFIX = ".bh"
 
     /** Sidecars read concurrently while preloading; small enough to stay kind to flash. */
-    private const val PRELOAD_BATCH = 64
+    private const val PRELOAD_BATCH = 16
 
     /**
      * Minimum gap between [version] ticks. A cold library derives placeholders
@@ -135,7 +135,8 @@ object BlurHashStore {
      * Cancellable, and the latch is released if it is: an activity restart during
      * start-up must not leave the process without placeholders.
      */
-    suspend fun preload(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun preload(context: Context) =
+        withContext(fool.akza.foto.data.BackgroundWork.dispatcher) {
         if (preloaded.get()) return@withContext
         if (!preloading.compareAndSet(false, true)) return@withContext
         try {
@@ -154,7 +155,9 @@ object BlurHashStore {
             files.toList().chunked(PRELOAD_BATCH).forEach { batch ->
                 val loaded = coroutineScope {
                     batch.map { file ->
-                        async(Dispatchers.IO) { readHash(file)?.let { file.nameWithoutExtension to it } }
+                        async(fool.akza.foto.data.BackgroundWork.dispatcher) {
+                            readHash(file)?.let { file.nameWithoutExtension to it }
+                        }
                     }.awaitAll()
                 }
                 loaded.filterNotNull().forEach { (key, hash) ->

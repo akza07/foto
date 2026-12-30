@@ -132,10 +132,14 @@ fun BackgroundWorkIndicator(
 
     // The pass the line should keep reporting once everything goes quiet, so
     // the finishing check names what finished rather than appearing in a void.
+    // Keyed on the stable pass label, never on its done/total counts: keying on
+    // the whole pass restarted this effect on every progress tick and cancelled
+    // the completion grace/hold timers repeatedly.
     var lastPrimary by remember { mutableStateOf<WorkPass?>(null) }
     var finished by remember { mutableStateOf(false) }
-    LaunchedEffect(primary) {
-        if (primary != null) {
+    val primaryLabel = primary?.label
+    LaunchedEffect(primaryLabel) {
+        if (primaryLabel != null) {
             lastPrimary = primary
             finished = false
         } else if (lastPrimary != null) {

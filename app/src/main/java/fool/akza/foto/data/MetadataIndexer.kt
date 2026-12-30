@@ -48,11 +48,19 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object MetadataIndexer {
 
-    /** Ceiling for reads in flight: past this the flash and the EXIF parse queue up. */
-    private val MaxParallelism = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+    /**
+     * Ceiling for reads in flight. The shared background pool caps total
+     * concurrency across metadata, similarity and cache work; this only decides
+     * how many of those slots one metadata pass may use.
+     */
+    private val MaxParallelism = BackgroundWork.parallelism
 
-    /** Reads in flight to open with, before the pass has measured anything. */
-    private val SeedParallelism = (MaxParallelism - 1).coerceAtLeast(2)
+    /**
+     * Reads in flight to open with. Starts at one so the hill-climb can settle
+     * on fewer readers when parallelism hurts latency; it climbs when the
+     * measured throughput improves.
+     */
+    private const val SeedParallelism = 1
 
     /** Files read between two throughput measurements of the pass. */
     private const val TuneChunk = 200
@@ -71,8 +79,12 @@ object MetadataIndexer {
      */
     private const val ProgressPublishMs = 100L
 
-    /** Files between two search-index refreshes; open results need not follow every step. */
-    private const val GenerationEvery = 50
+    /**
+     * How often open search results refresh while a pass is running. Count-based
+     * bumps made an open search re-query and re-rank every few files; a coarse
+     * time gate keeps results filling in without a recomposition/query storm.
+     */
+    private const val GenerationPublishMs = 500L
 
     /**
      * Files still to read in the current pass. Indexing is invisible work that
@@ -115,23 +127,36 @@ object MetadataIndexer {
         // and a dropped pass would leave the index empty or half-built. A queued
         // pass is cheap — it reads the stamps, finds nothing pending, and prunes.
         return mutex.withLock {
-            withContext(Dispatchers.IO) { index(context, items, complete) }
+            withContext(BackgroundWork.dispatcher) {
+                try {
+                    index(context, items, complete)
+                } catch (e: CancellationException) {
+                    // A cancelled pass must not leave the background-work pill
+                    // spinning forever at a half-finished count.
+                    _progress.value = Progress()
+                    throw e
+                }
+            }
         }
     }
 
     private suspend fun index(context: Context, items: List<MediaItem>, complete: Boolean): Int {
         val locationGranted = hasPhotoLocationAccess(context)
         val known = MetadataStore.stamps(context)
-        val keys = items.associate {
-            it.uri.toString() to stampFor(
-                stamp = it.previewStamp(),
-                displayName = it.displayName,
-                bucketName = it.bucketName,
-                relativePath = it.relativePath,
+        val keys = HashMap<String, String>(items.size)
+        val pending = ArrayList<Pair<MediaItem, String>>(items.size)
+        for (item in items) {
+            val uri = item.uri.toString()
+            val stamp = stampFor(
+                stamp = item.previewStamp(),
+                displayName = item.displayName,
+                bucketName = item.bucketName,
+                relativePath = item.relativePath,
                 locationGranted = locationGranted,
             )
+            keys[uri] = stamp
+            if (known[uri] != stamp) pending.add(item to stamp)
         }
-        val pending = items.filter { keys[it.uri.toString()] != known[it.uri.toString()] }
 
         val startedAt = System.currentTimeMillis()
         if (pending.isEmpty()) {
@@ -150,7 +175,7 @@ object MetadataIndexer {
             // One writer, many readers: results flow over a channel so a commit
             // never blocks the reads and the reads never race over the write lock.
             val entries = Channel<MetadataStore.Entry>(capacity = WriteBatchSize * 2)
-            val writer = async(Dispatchers.IO) { drain(context, entries, pending.size) }
+            val writer = async(BackgroundWork.writerDispatcher) { drain(context, entries, pending.size) }
             try {
                 var bestRate = 0.0
                 var bestParallelism = parallelism
@@ -160,7 +185,7 @@ object MetadataIndexer {
                     val chunk = pending.subList(offset, minOf(offset + TuneChunk, pending.size))
                     offset += chunk.size
                     val started = System.nanoTime()
-                    readChunk(context, chunk, keys, parallelism, entries, readable)
+                    readChunk(context, chunk, parallelism, entries, readable)
                     val elapsedMs =
                         ((System.nanoTime() - started) / 1_000_000.0).coerceAtLeast(1.0)
                     applied = parallelism
@@ -202,17 +227,16 @@ object MetadataIndexer {
      */
     private suspend fun readChunk(
         context: Context,
-        chunk: List<MediaItem>,
-        keys: Map<String, String>,
+        chunk: List<Pair<MediaItem, String>>,
         parallelism: Int,
         out: SendChannel<MetadataStore.Entry>,
         readable: AtomicInteger,
     ) = coroutineScope {
-        val queue = Channel<MediaItem>(capacity = parallelism * 2)
+        val queue = Channel<Pair<MediaItem, String>>(capacity = parallelism * 2)
         repeat(parallelism) {
-            launch(Dispatchers.IO) {
-                for (item in queue) {
-                    out.send(readEntry(context, item, keys.getValue(item.uri.toString()), readable))
+            launch(BackgroundWork.dispatcher) {
+                for ((item, stamp) in queue) {
+                    out.send(readEntry(context, item, stamp, readable))
                 }
             }
         }
@@ -267,6 +291,7 @@ object MetadataIndexer {
         var writeMs = 0L
         var transactions = 0
         var publishedAt = System.currentTimeMillis()
+        var generationPublishedAt = 0L
         for (entry in incoming) {
             batch += entry
             done++
@@ -280,7 +305,10 @@ object MetadataIndexer {
                 publishedAt = now
                 _progress.value = Progress(total = total, done = done)
             }
-            if (done % GenerationEvery == 0) _generation.update { it + 1 }
+            if (generationPublishedAt == 0L || now - generationPublishedAt >= GenerationPublishMs) {
+                generationPublishedAt = now
+                _generation.update { it + 1 }
+            }
         }
         if (batch.isNotEmpty()) {
             writeMs += commit(context, batch)
