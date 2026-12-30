@@ -7,6 +7,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +69,11 @@ import fool.akza.foto.data.SystemTrash
 import fool.akza.foto.data.TrashEntry
 import fool.akza.foto.data.TrashRepository
 import fool.akza.foto.data.TrashSource
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.NeumoIconButton
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.RaisedSurface
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
@@ -196,16 +201,17 @@ fun TrashScreen(onBack: () -> Unit, onChanged: () -> Unit) {
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .height(56.dp)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.action_back),
-                        tint = TextPrimary,
-                    )
-                }
+                NeumoIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.action_back),
+                    onClick = onBack,
+                    size = 38.dp,
+                    iconSize = 19.dp,
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.storage_trash_title),
                     color = TextPrimary,
@@ -232,11 +238,11 @@ fun TrashScreen(onBack: () -> Unit, onChanged: () -> Unit) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteSweep,
                             contentDescription = null,
-                            tint = if (list.isEmpty()) TextMuted else TextPrimary,
+                            tint = if (list.isEmpty()) TextMuted else Accent,
                         )
                         Text(
                             text = stringResource(R.string.action_empty),
-                            color = if (list.isEmpty()) TextMuted else TextPrimary,
+                            color = if (list.isEmpty()) TextMuted else Accent,
                             modifier = Modifier.padding(start = 4.dp),
                         )
                     }
@@ -390,22 +396,23 @@ private fun TrashRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(12.dp),
-        color = RaisedSurface,
+        shape = RoundedCornerShape(20.dp),
+        color = ThemeSurface,
         border = BorderStroke(1.dp, Border),
-        shadowElevation = 0.dp,
+        shadowElevation = 4.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp),
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(ThemeSurface)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(Well)
+                    .border(1.dp, WellBorder, RoundedCornerShape(15.dp))
                     .onGloballyPositioned { onThumbPositioned(it.boundsInWindow()) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -459,20 +466,23 @@ private fun TrashRow(
                     fontSize = 12.sp,
                 )
             }
-            IconButton(onClick = onRestore) {
-                Icon(
-                    imageVector = Icons.Outlined.Restore,
-                    contentDescription = stringResource(R.string.trash_restore),
-                    tint = TextPrimary,
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Outlined.Delete,
-                    contentDescription = stringResource(R.string.action_delete),
-                    tint = fool.akza.foto.ui.theme.DeleteRed,
-                )
-            }
+            Spacer(Modifier.width(4.dp))
+            NeumoIconButton(
+                icon = Icons.Outlined.Restore,
+                contentDescription = stringResource(R.string.trash_restore),
+                onClick = onRestore,
+                size = 36.dp,
+                iconSize = 17.dp,
+            )
+            Spacer(Modifier.width(4.dp))
+            NeumoIconButton(
+                icon = Icons.Outlined.Delete,
+                contentDescription = stringResource(R.string.action_delete),
+                onClick = onDelete,
+                size = 36.dp,
+                iconSize = 17.dp,
+                tint = fool.akza.foto.ui.theme.DeleteRed,
+            )
         }
     }
 }

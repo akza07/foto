@@ -63,7 +63,11 @@ import fool.akza.foto.data.CropRegion
 import fool.akza.foto.data.CropSaveResult
 import fool.akza.foto.data.ImageCropper
 import fool.akza.foto.data.MediaItem
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.AccentDeep
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.NeumoIconButton
+import fool.akza.foto.ui.theme.OnAccent
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.DeleteRed
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
@@ -263,18 +267,18 @@ private fun CropTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(onClick = onDismiss, enabled = enabled) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.action_cancel),
-                tint = TextPrimary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Spacer(Modifier.width(4.dp))
+        NeumoIconButton(
+            icon = Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.action_cancel),
+            onClick = onDismiss,
+            enabled = enabled,
+            size = 38.dp,
+            iconSize = 19.dp,
+        )
         Text(
             text = stringResource(R.string.crop_title),
             color = TextPrimary,
@@ -282,14 +286,16 @@ private fun CropTopBar(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onReset, enabled = enabled && canReset) {
-            Icon(
-                imageVector = Icons.Outlined.Refresh,
-                contentDescription = stringResource(R.string.crop_reset),
-                tint = if (enabled && canReset) TextPrimary else TextMuted,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        NeumoIconButton(
+            icon = Icons.Outlined.Refresh,
+            contentDescription = stringResource(R.string.crop_reset),
+            onClick = onReset,
+            enabled = enabled && canReset,
+            size = 38.dp,
+            iconSize = 18.dp,
+            inset = true,
+            tint = if (enabled && canReset) TextPrimary else TextMuted,
+        )
     }
 }
 
@@ -434,8 +440,9 @@ private fun CropControls(
                         interactionSource = null,
                     ),
                 shape = CropSheetShape,
-                color = Color.Transparent,
+                color = ThemeSurface,
                 border = BorderStroke(1.dp, Border),
+                shadowElevation = 3.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
@@ -459,12 +466,14 @@ private fun CropControls(
                         interactionSource = null,
                     ),
                 shape = CropSheetShape,
-                color = if (enabled) TextPrimary else ThemeSurface,
+                color = if (enabled) Accent else ThemeSurface,
+                border = BorderStroke(1.dp, if (enabled) AccentDeep else Border),
+                shadowElevation = 3.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(R.string.crop_save_copy),
-                        color = if (enabled) AmoledBlack else TextMuted,
+                        color = if (enabled) OnAccent else TextMuted,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -498,14 +507,15 @@ internal fun SelectChip(
                 interactionSource = null,
             ),
         shape = CircleShape,
-        color = if (selected) TextPrimary else Color.Transparent,
-        border = BorderStroke(1.dp, if (selected) TextPrimary else Border),
+        color = if (selected) Accent else ThemeSurface,
+        border = BorderStroke(1.dp, if (selected) AccentDeep else Border),
+        shadowElevation = if (selected) 2.dp else 3.dp,
     ) {
         Text(
             text = label,
             color = when {
-                selected -> AmoledBlack
-                enabled -> TextPrimary
+                selected -> OnAccent
+                enabled -> TextMuted
                 else -> TextMuted
             },
             fontSize = 13.sp,

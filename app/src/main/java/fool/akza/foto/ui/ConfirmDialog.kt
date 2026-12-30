@@ -70,7 +70,11 @@ import androidx.compose.ui.window.DialogWindowProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import fool.akza.foto.R
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.ControlBorder
 import fool.akza.foto.ui.theme.DeleteRed
@@ -192,8 +196,10 @@ internal fun AnimatedDialog(
     // Captured in remember, before the Dialog composes: the copy happens while
     // the app window still shows the pre-modal frame, so the backdrop is
     // exactly what the user was looking at when they opened the dialog.
+    // Revision 2 matte dialogs skip the frosted blur snapshot entirely: the
+    // scrim is a flat dark veil and the card carries the layer via its shadow.
     val hostView = LocalView.current
-    val backdrop = remember { captureBackdrop(hostView) }
+    val backdrop: Bitmap? = null
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -224,7 +230,6 @@ internal fun AnimatedDialog(
                 w.attributes = w.attributes.also { it.windowAnimations = 0 }
             }
         }
-        val blurred = backdrop != null
         Box(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = entered,
@@ -233,30 +238,9 @@ internal fun AnimatedDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clickable(onClick = onDismiss, indication = null, interactionSource = null),
-                ) {
-                    if (blurred) {
-                        // The frozen app window, smeared with the app bar's own
-                        // recipe — the backdrop filter, applied to a snapshot.
-                        Image(
-                            bitmap = backdrop!!.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(FrostedBlurRadius),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                AmoledBlack.copy(
-                                    alpha = if (blurred) BlurredScrimAlpha else PlainScrimAlpha,
-                                ),
-                            ),
-                    )
-                }
+                        .clickable(onClick = onDismiss, indication = null, interactionSource = null)
+                        .background(Color(0xFF0B0C0E).copy(alpha = 0.72f)),
+                )
             }
             AnimatedVisibility(
                 visible = entered,
@@ -300,33 +284,33 @@ internal fun ConfirmDialog(
     cancelLabel: String? = null,
 ) {
     val symbol = icon ?: if (destructive) Icons.Outlined.DeleteOutline else Icons.Outlined.Info
-    val symbolTint = if (destructive) DeleteRed else TextPrimary
+    val symbolTint = if (destructive) DeleteRed else Accent
 
     AnimatedDialog(onDismiss = onDismiss) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 32.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(24.dp),
             color = ThemeSurface,
-            border = BorderStroke(1.dp, ControlBorder),
-            shadowElevation = 0.dp,
+            border = BorderStroke(1.dp, Border),
+            shadowElevation = 10.dp,
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(EmptySurface)
-                            .border(1.dp, ControlBorder, CircleShape),
+                            .background(Well)
+                            .border(1.dp, WellBorder, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = symbol,
                             contentDescription = null,
                             tint = symbolTint,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     Spacer(Modifier.width(14.dp))
@@ -351,9 +335,9 @@ internal fun ConfirmDialog(
                     Spacer(Modifier.height(14.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = EmptySurface,
-                        border = BorderStroke(1.dp, Border),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Well,
+                        border = BorderStroke(1.dp, WellBorder),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -363,7 +347,7 @@ internal fun ConfirmDialog(
                                 Icon(
                                     imageVector = badgeIcon,
                                     contentDescription = null,
-                                    tint = if (destructive) DeleteRed else TextMuted,
+                                    tint = if (destructive) DeleteRed else Accent,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -420,25 +404,26 @@ internal fun DialogButton(
 ) {
     val background = when {
         filled && destructive -> DeleteRed
-        filled -> TextPrimary
-        else -> Color.Transparent
+        filled -> Accent
+        else -> ThemeSurface
     }
     val foreground = when {
-        filled && destructive -> Color.White
-        filled -> AmoledBlack
+        filled && destructive -> Color(0xFF251515)
+        filled -> OnAccent
         else -> TextPrimary
     }
-    val outline = if (filled) null else ControlBorder
+    val outline = BorderStroke(1.dp, Border)
 
     Surface(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(16.dp))
             .alpha(if (enabled) 1f else DisabledActionAlpha)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(16.dp),
         color = background,
-        border = outline?.let { BorderStroke(1.dp, it) },
+        border = outline,
+        shadowElevation = 3.dp,
     ) {
         Box(
             modifier = Modifier

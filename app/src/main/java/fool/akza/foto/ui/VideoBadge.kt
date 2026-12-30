@@ -1,8 +1,6 @@
 package fool.akza.foto.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -12,15 +10,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fool.akza.foto.R
+import fool.akza.foto.ui.theme.Surface
+import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.neumoRaised
 
 /**
- * Prominent circular ▶ badge for video tiles.
- * Dark pill circle with a white play triangle, sized to stay visible over
- * both static posters and animated previews. Always drawn last so it's on top.
+ * Prominent circular play badge for video tiles — revision 2 replaces the
+ * translucent black overlay with a matte raised well that matches the tile
+ * chrome. Always drawn last so it's on top.
  */
 @Composable
 fun VideoBadge(modifier: Modifier = Modifier) {
@@ -28,14 +28,14 @@ fun VideoBadge(modifier: Modifier = Modifier) {
         modifier = modifier
             .size(26.dp)
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.6f)),
+            .neumoRaised(CircleShape, elevation = 2.dp, color = Surface),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.Filled.PlayArrow,
             contentDescription = stringResource(R.string.video_badge),
-            tint = Color.White,
-            modifier = Modifier.size(18.dp),
+            tint = TextPrimary,
+            modifier = Modifier.size(14.dp),
         )
     }
 }

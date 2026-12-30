@@ -16,6 +16,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +55,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -94,6 +96,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -161,7 +164,17 @@ import fool.akza.foto.data.canonicalPath
 import fool.akza.foto.data.buildDirectoryHierarchy
 import fool.akza.foto.data.previewStamp
 import fool.akza.foto.data.thumbnails.ThumbCache
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.NeumoIconButton
+import fool.akza.foto.ui.theme.NeumoIconWell
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.ShadowDark
+import fool.akza.foto.ui.theme.SurfaceHi
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.EmptySurface
 import fool.akza.foto.ui.theme.Surface as SurfaceColor
@@ -173,9 +186,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Intent
 import android.content.IntentSender
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -188,8 +198,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val TileShape = RoundedCornerShape(12.dp)
-private val GridSpacing = 8.dp
+private val TileShape = RoundedCornerShape(16.dp)
+private val TilePhotoShape = RoundedCornerShape(12.dp)
+private val TileWellPadding = 4.dp
+private val GridSpacing = 11.dp
 
 /** A viewer item removed by a pending delete, with its index for a slide-back Undo. */
 private data class ViewerUndo(val item: MediaItem, val index: Int)
@@ -2036,13 +2048,13 @@ private fun SelectionHeader(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onExitSelection) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.selection_exit),
-                tint = TextPrimary,
-            )
-        }
+        NeumoIconButton(
+            icon = Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.selection_exit),
+            onClick = onExitSelection,
+            size = 38.dp,
+            iconSize = 19.dp,
+        )
         Spacer(Modifier.width(4.dp))
         Text(
             text = pluralStringResource(R.plurals.selection_count, count, count),
@@ -2053,13 +2065,13 @@ private fun SelectionHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onSelectAll) {
-            Icon(
-                imageVector = Icons.Outlined.SelectAll,
-                contentDescription = stringResource(R.string.select_all),
-                tint = TextPrimary,
-            )
-        }
+        NeumoIconButton(
+            icon = Icons.Outlined.SelectAll,
+            contentDescription = stringResource(R.string.select_all),
+            onClick = onSelectAll,
+            size = 38.dp,
+            iconSize = 19.dp,
+        )
     }
 }
 
@@ -2083,16 +2095,17 @@ private fun RootTabsHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val haptics = LocalHapticFeedback.current
-        val segmentWidth = 76.dp
+        val segmentWidth = 89.dp
         val photosSelected = tab == RootTab.PHOTOS
         // Driven by the pager offset, not by a tween: while a swipe is in flight
-        // the pill sits between the two labels, 1:1 with the finger.
+        // the raised tab sits between the two labels, 1:1 with the finger.
         val indicatorOffset = segmentWidth * tabFraction
+        val pillShape = RoundedCornerShape(17.dp)
+        val tabShape = RoundedCornerShape(14.dp)
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(SurfaceColor)
-                .border(1.dp, Border, RoundedCornerShape(12.dp))
+                .clip(pillShape)
+                .then(Modifier.neumoWell(pillShape))
                 // One toggle for the whole control: tapping either label (or the
                 // gap between them) flips to the other view.
                 .toggleable(
@@ -2110,11 +2123,11 @@ private fun RootTabsHeader(
                     .offset(x = indicatorOffset)
                     .width(segmentWidth)
                     .height(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(EmptySurface)
-                    .border(1.dp, Border, RoundedCornerShape(8.dp)),
+                    .clip(tabShape)
+                    .shadow(2.dp, tabShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+                    .background(SurfaceHi, tabShape),
             )
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 RootTab.entries.forEach { entry ->
                     val selected = entry == tab
                     val textColor by animateColorAsState(
@@ -2142,26 +2155,29 @@ private fun RootTabsHeader(
             }
         }
         Spacer(Modifier.weight(1f))
-        FilterMenuButton(
-            sortOrder = sortOrder,
-            gridSize = gridSize,
-            onSortOrderChange = onSortOrderChange,
-            onGridSizeChange = onGridSizeChange,
-        )
-        IconButton(onClick = onSearchClick) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = stringResource(R.string.action_search),
-                tint = TextPrimary,
-                modifier = Modifier.width(24.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterMenuButton(
+                sortOrder = sortOrder,
+                gridSize = gridSize,
+                onSortOrderChange = onSortOrderChange,
+                onGridSizeChange = onGridSizeChange,
             )
-        }
-        IconButton(onClick = onSettingsClick) {
-            Icon(
-                imageVector = Icons.Outlined.Settings,
+            NeumoIconButton(
+                icon = Icons.Outlined.Search,
+                contentDescription = stringResource(R.string.action_search),
+                onClick = onSearchClick,
+                size = 40.dp,
+                iconSize = 20.dp,
+            )
+            NeumoIconButton(
+                icon = Icons.Outlined.Settings,
                 contentDescription = stringResource(R.string.action_settings),
-                tint = TextPrimary,
-                modifier = Modifier.width(24.dp),
+                onClick = onSettingsClick,
+                size = 40.dp,
+                iconSize = 20.dp,
             )
         }
     }
@@ -2176,46 +2192,98 @@ private fun FilterMenuButton(
     onGridSizeChange: (GridSize) -> Unit,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    val menuShape = RoundedCornerShape(22.dp)
     Box {
-        IconButton(onClick = { showMenu = true }) {
-            Icon(
-                imageVector = Icons.Outlined.FilterList,
-                contentDescription = stringResource(R.string.action_filter),
-                tint = TextPrimary,
-                modifier = Modifier.width(24.dp),
-            )
-        }
+        NeumoIconButton(
+            icon = Icons.Outlined.FilterList,
+            contentDescription = stringResource(R.string.action_filter),
+            onClick = { showMenu = true },
+            size = 40.dp,
+            iconSize = 20.dp,
+        )
         DropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false },
+            shape = menuShape,
+            containerColor = SurfaceColor,
+            tonalElevation = 0.dp,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, Border),
         ) {
             MenuSectionLabel(stringResource(R.string.display_sort_title))
             MediaSort.entries.forEach { sort ->
+                val selected = sort == sortOrder
                 DropdownMenuItem(
-                    text = { Text(stringResource(sort.labelRes), color = TextPrimary) },
+                    modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)),
+                    text = {
+                        Text(
+                            text = stringResource(sort.labelRes),
+                            color = if (selected) TextPrimary else TextMuted,
+                            fontSize = 15.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
                     onClick = {
                         onSortOrderChange(sort)
                         showMenu = false
                     },
                     trailingIcon = {
-                        if (sort == sortOrder) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = TextPrimary)
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = OnAccent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     },
                 )
             }
-            HorizontalDivider()
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                color = Border,
+            )
             MenuSectionLabel(stringResource(R.string.display_grid_title))
             GridSize.entries.forEach { size ->
+                val selected = size == gridSize
                 DropdownMenuItem(
-                    text = { Text(stringResource(size.labelRes), color = TextPrimary) },
+                    modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)),
+                    text = {
+                        Text(
+                            text = stringResource(size.labelRes),
+                            color = if (selected) TextPrimary else TextMuted,
+                            fontSize = 15.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
                     onClick = {
                         onGridSizeChange(size)
                         showMenu = false
                     },
                     trailingIcon = {
-                        if (size == gridSize) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, tint = TextPrimary)
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = OnAccent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     },
                 )
@@ -2344,14 +2412,14 @@ private fun TimelineGrid(
                 }
             },
         contentPadding = PaddingValues(
-            start = 12.dp,
-            top = statusBarTop + AppBarHeight + 12.dp + workStripInset,
-            end = 12.dp,
+            start = 16.dp,
+            top = statusBarTop + AppBarHeight + 16.dp + workStripInset,
+            end = 16.dp,
             bottom = if (selection.active) {
-                selectionActionPlacement.reservedEndSpace() + 12.dp +
+                selectionActionPlacement.reservedEndSpace() + 16.dp +
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             } else {
-                12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             },
         ),
         horizontalArrangement = Arrangement.spacedBy(GridSpacing),
@@ -2710,14 +2778,14 @@ private fun MainGalleryGrid(
                             }
                         },
                     contentPadding = PaddingValues(
-                        start = 12.dp,
-                        top = statusBarTop + AppBarHeight + 12.dp + workStripInset,
-                        end = 12.dp,
+                        start = 16.dp,
+                        top = statusBarTop + AppBarHeight + 16.dp + workStripInset,
+                        end = 16.dp,
                         bottom = if (selection.active) {
-                            selectionActionPlacement.reservedEndSpace() + 12.dp +
+                            selectionActionPlacement.reservedEndSpace() + 16.dp +
                                 WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         } else {
-                            12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         },
                     ),
                     horizontalArrangement = Arrangement.spacedBy(GridSpacing),
@@ -2907,14 +2975,10 @@ private fun AlbumGrid(
         // The grid fills the whole screen; the header overlays it (Box) so content
         // scrolls underneath the frosted bar.
         Box(modifier = Modifier.fillMaxSize()) {
-            val hazeState = rememberHazeState()
-
             GalleryPullToRefresh(
                 isRefreshing = isRefreshing,
                 onRefresh = onRefresh,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = hazeState),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 if (displayItems.isEmpty() && childDirectories.isEmpty()) {
                     LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -2969,16 +3033,16 @@ private fun AlbumGrid(
                             }
                         },
                     contentPadding = PaddingValues(
-                        start = 12.dp,
-                        top = 56.dp + 12.dp +
+                        start = 16.dp,
+                        top = 56.dp + 16.dp +
                             WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                             workStripInset,
-                        end = 12.dp,
+                        end = 16.dp,
                         bottom = if (selection.active) {
-                            selectionActionPlacement.reservedEndSpace() + 12.dp +
+                            selectionActionPlacement.reservedEndSpace() + 16.dp +
                                 WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         } else {
-                            12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         },
                     ),
                     horizontalArrangement = Arrangement.spacedBy(GridSpacing),
@@ -3060,25 +3124,22 @@ private fun AlbumGrid(
             }
             }
 
-            // Frosted header overlaying the grid. Haze (backdrop blur) is expensive
-            // during the fly-in animation, so it's only enabled once the grid settles
-            // (phase ~= 1). During the transition a plain translucent scrim is used.
-            val hazeEnabled = phase.value >= 0.98f
-            // The loader strip extends the bar inside the same frosted panel,
-            // so background work is reported from the app bar rather than
-            // floating over the grid.
+            // Revision 2 matte header slab: opaque raised surface with rounded
+            // bottom corners and a soft dark shadow; no blur or gradient scrim.
+            val slabShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
-                    .background(brush = FrostedBarScrim)
-                    .then(
-                        if (hazeEnabled) {
-                            Modifier.hazeEffect(state = hazeState, style = FrostedHazeStyle)
-                        } else {
-                            Modifier
-                        },
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = slabShape,
+                        clip = false,
+                        ambientColor = ShadowDark,
+                        spotColor = ShadowDark,
                     )
+                    .background(SurfaceColor, slabShape)
+                    .border(1.dp, Border.copy(alpha = 0.55f), slabShape)
                     .graphicsLayer {
                         alpha = headerAlpha
                         translationY = headerOffsetY
@@ -3089,7 +3150,7 @@ private fun AlbumGrid(
                         .fillMaxWidth()
                         .statusBarsPadding()
                         .height(AppBarHeight)
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AnimatedContent(
@@ -3114,14 +3175,14 @@ private fun AlbumGrid(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                IconButton(onClick = onBack) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = stringResource(R.string.action_back),
-                                        tint = TextPrimary,
-                                    )
-                                }
-                                Spacer(Modifier.width(4.dp))
+                                NeumoIconButton(
+                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back),
+                                    onClick = onBack,
+                                    size = 38.dp,
+                                    iconSize = 19.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = folder.name,
@@ -3142,14 +3203,14 @@ private fun AlbumGrid(
                                         maxLines = 1,
                                     )
                                 }
-                                IconButton(onClick = onSearchClick) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Search,
-                                        contentDescription = stringResource(R.string.action_search),
-                                        tint = TextPrimary,
-                                        modifier = Modifier.width(24.dp),
-                                    )
-                                }
+                                NeumoIconButton(
+                                    icon = Icons.Outlined.Search,
+                                    contentDescription = stringResource(R.string.action_search),
+                                    onClick = onSearchClick,
+                                    size = 40.dp,
+                                    iconSize = 20.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 FilterMenuButton(
                                     sortOrder = sortOrder,
                                     gridSize = gridSize,
@@ -3241,7 +3302,7 @@ private fun FolderTile(
             ) {
                 if (isSelecting) onToggleSelect(folder) else onClick(stackRect)
             },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box {
             FolderStack(
@@ -3253,7 +3314,7 @@ private fun FolderTile(
                 visible = isSelecting,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(8.dp)
+                    .padding(10.dp)
                     .zIndex(2f),
                 enter = fadeIn(tween(120)) + scaleIn(tween(180), initialScale = 0.5f),
                 exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.5f),
@@ -3302,30 +3363,29 @@ private fun FolderStack(previews: List<MediaItem>, modifier: Modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f),
         ) {
-            // Front cover is the first (newest) preview, on top; the others peek
-            // from behind with flush (untilted) offsets — same as the collapsed pile.
-            if (previews.size >= 3) {
-                StackLayer(
-                    item = previews[2],
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            translationX = 8.dp.toPx()
-                            translationY = 8.dp.toPx()
-                        },
-                    scrim = 0.35f,
-                )
-                StackLayer(
-                    item = previews[1],
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            translationX = 4.dp.toPx()
-                            translationY = 4.dp.toPx()
-                        },
-                    scrim = 0.15f,
-                )
-            }
+            // Matte neumorphic stack: two slightly lifted plates peek behind the
+            // recessed front preview, flush at 4dp and 8dp (same collapsed offsets
+            // as the deck-unpack animation).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = 8.dp.toPx()
+                        translationY = 8.dp.toPx()
+                    }
+                    .clip(TileShape)
+                    .neumoRaised(TileShape, elevation = 2.dp, color = SurfaceHi),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = 4.dp.toPx()
+                        translationY = 4.dp.toPx()
+                    }
+                    .clip(TileShape)
+                    .neumoRaised(TileShape, elevation = 3.dp, color = SurfaceColor),
+            )
             StackLayer(
                 item = previews.firstOrNull(),
                 modifier = Modifier.fillMaxSize(),
@@ -3366,7 +3426,7 @@ internal fun ImageTile(
             .fillMaxWidth()
             .aspectRatio(1f)
             .clip(TileShape)
-            .background(SurfaceColor)
+            .neumoWell(TileShape)
             .onGloballyPositioned { coords ->
                 coordsRef[0] = coords
                 onTilePositioned(item.uri, coords.boundsInWindow())
@@ -3389,27 +3449,30 @@ internal fun ImageTile(
                 }
             },
     ) {
-        if (item.isVideo) {
-            // Fast poster: MediaStore system thumbnail / private frame cache /
-            // Coil fallback. Never a black or shimmering gap for long.
-            VideoPosterThumb(
-                item = item,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            // Thumbnail base for images (static formats load in ms; animated
-            // formats play inline via Coil).
-            Thumb(
-                item = item,
-                modifier = Modifier.fillMaxSize(),
-            )
+        // The photo sits inside a 4dp recessed well, matte corners 12dp.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(TileWellPadding)
+                .clip(TilePhotoShape),
+        ) {
+            if (item.isVideo) {
+                VideoPosterThumb(
+                    item = item,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Thumb(
+                    item = item,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         if (item.isVideo) {
-            // Always show a prominent play badge, drawn last so it's on top.
             VideoBadge(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(8.dp)
+                    .padding(10.dp)
                     .zIndex(1f),
             )
         }
@@ -3418,7 +3481,7 @@ internal fun ImageTile(
             visible = isSelecting,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(8.dp)
+                .padding(10.dp)
                 .zIndex(2f),
             enter = fadeIn(tween(120)) + scaleIn(tween(180), initialScale = 0.5f),
             exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.5f),
@@ -3428,14 +3491,16 @@ internal fun ImageTile(
         // Dimmed overlay when selection mode is active but this item isn't chosen.
         androidx.compose.animation.AnimatedVisibility(
             visible = isSelecting && !isSelected,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(150)),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(AmoledBlack.copy(alpha = 0.4f)),
+                    .padding(TileWellPadding)
+                    .clip(TilePhotoShape)
+                    .background(AmoledBlack.copy(alpha = 0.45f)),
             )
         }
     }
@@ -3446,34 +3511,38 @@ private fun StackLayer(item: MediaItem?, modifier: Modifier, scrim: Float) {
     Box(
         modifier = modifier
             .clip(TileShape)
-            .background(SurfaceColor)
-            .border(1.dp, Border, TileShape),
+            .neumoWell(TileShape),
     ) {
-        if (item != null) {
-            val thumbModifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = 1f - scrim }
-            if (item.isVideo) {
-                VideoPosterThumb(item = item, modifier = thumbModifier)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(TileWellPadding)
+                .clip(TilePhotoShape),
+        ) {
+            if (item != null) {
+                val thumbModifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 1f - scrim }
+                if (item.isVideo) {
+                    VideoPosterThumb(item = item, modifier = thumbModifier)
+                } else {
+                    Thumb(item = item, modifier = thumbModifier)
+                }
             } else {
-                Thumb(item = item, modifier = thumbModifier)
+                // No cover to show: recessed well + broken-image glyph.
+                EmptyPreview(modifier = Modifier.fillMaxSize())
             }
-            if (item.isVideo) {
-                VideoBadge(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .zIndex(1f),
-                )
-            }
-        } else {
-            // No cover to show: lifted zinc surface + broken-image glyph so the
-            // empty stack reads as "no preview" rather than a black tile.
-            EmptyPreview(modifier = Modifier.fillMaxSize())
+        }
+        if (item != null && item.isVideo) {
+            VideoBadge(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp)
+                    .zIndex(1f),
+            )
         }
     }
 }
-
 
 @Composable
 private fun FlyInTile(
@@ -3542,7 +3611,7 @@ private fun FlyInTile(
                 alpha = if (captured) cardAlpha else 0f
             }
             .clip(TileShape)
-            .background(SurfaceColor)
+            .neumoWell(TileShape)
             // Tap only: the grid owns long-press + glide selection.
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -3566,17 +3635,24 @@ private fun FlyInTile(
                 }
                 alpha = 1f - scrim
             }
-        // Static poster base for everything (fast, no blank tiles).
-        if (item.isVideo) {
-            VideoPosterThumb(item = item, modifier = thumbAlphaMod)
-        } else {
-            Thumb(item = item, modifier = thumbAlphaMod)
+        // Static poster base for everything (fast, no blank tiles), inset in the well.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(TileWellPadding)
+                .clip(TilePhotoShape),
+        ) {
+            if (item.isVideo) {
+                VideoPosterThumb(item = item, modifier = thumbAlphaMod)
+            } else {
+                Thumb(item = item, modifier = thumbAlphaMod)
+            }
         }
         if (item.isVideo) {
             VideoBadge(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(8.dp)
+                    .padding(10.dp)
                     .zIndex(1f),
             )
         }
@@ -3586,15 +3662,17 @@ private fun FlyInTile(
                 selected = isSelected,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(8.dp)
+                    .padding(10.dp)
                     .zIndex(2f),
             )
         }
         if (isSelecting && !isSelected) {
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(AmoledBlack.copy(alpha = 0.4f)),
+                    .matchParentSize()
+                    .padding(TileWellPadding)
+                    .clip(TilePhotoShape)
+                    .background(AmoledBlack.copy(alpha = 0.45f)),
             )
         }
     }

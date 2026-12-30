@@ -4,7 +4,9 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -73,7 +75,12 @@ import androidx.media3.ui.compose.state.rememberSeekBackButtonState
 import androidx.media3.ui.compose.state.rememberSeekForwardButtonState
 import fool.akza.foto.R
 import fool.akza.foto.data.MediaItem
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.AmoledBlack
+import fool.akza.foto.ui.theme.Surface as ThemeSurface
+import fool.akza.foto.ui.theme.SurfaceHi
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
@@ -85,9 +92,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 // HUD colors tuned for contrast on the floating pill, using the shared palette
 // (Border track, TextMuted buffer, TextPrimary fill).
-private val SeekTrackColor = Border
-private val SeekBufferedColor = TextMuted
-private val SeekFillColor = TextPrimary
+private val SeekTrackColor = Well
+private val SeekBufferedColor = Border
+private val SeekFillColor = Accent
 
 /** Playback speeds offered by the speed chip, in menu order. */
 private val PlaybackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -399,7 +406,7 @@ fun VideoPlayerPage(
                 ) {
                     Surface(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(64.dp)
                             .clip(CircleShape)
                             .clickable(
                                 enabled = controlsVisible,
@@ -410,15 +417,16 @@ fun VideoPlayerPage(
                                 playPauseState.onClick()
                             },
                         shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.6f),
-                        shadowElevation = 0.dp,
+                        color = ThemeSurface,
+                        border = BorderStroke(1.dp, Border),
+                        shadowElevation = 10.dp,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (playPauseState.showPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                                 contentDescription = stringResource(if (playPauseState.showPlay) R.string.video_play else R.string.video_pause),
-                                tint = Color.White,
-                                modifier = Modifier.size(30.dp),
+                                tint = Accent,
+                                modifier = Modifier.size(28.dp),
                             )
                         }
                     }
@@ -434,14 +442,15 @@ fun VideoPlayerPage(
                     .padding(horizontal = 12.dp, vertical = 12.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.Black.copy(alpha = 0.68f),
-                    shadowElevation = 0.dp,
+                    shape = RoundedCornerShape(24.dp),
+                    color = ThemeSurface,
+                    border = BorderStroke(1.dp, Border),
+                    shadowElevation = 10.dp,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -450,8 +459,9 @@ fun VideoPlayerPage(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
+                                    .neumoRaised(CircleShape, elevation = 2.dp, color = SurfaceHi)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -465,7 +475,7 @@ fun VideoPlayerPage(
                                     imageVector = if (playPauseState.showPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                                     contentDescription = stringResource(if (playPauseState.showPlay) R.string.video_play else R.string.video_pause),
                                     tint = TextPrimary,
-                                    modifier = Modifier.size(26.dp),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                             Text(
@@ -571,7 +581,7 @@ fun VideoPlayerPage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(AmoledBlack.copy(alpha = 0.85f)),
+                    .background(androidx.compose.ui.graphics.Color(0xFF0B0C0E).copy(alpha = 0.88f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {

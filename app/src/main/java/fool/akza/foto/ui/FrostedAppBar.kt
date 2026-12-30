@@ -1,65 +1,50 @@
 package fool.akza.foto.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import fool.akza.foto.ui.theme.AmoledBlack
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import fool.akza.foto.ui.theme.Border
+import fool.akza.foto.ui.theme.ShadowDark
+import fool.akza.foto.ui.theme.Surface
 
 /** Height of every app bar, excluding the status-bar inset. */
 val AppBarHeight = 56.dp
 
 /**
- * Backdrop blur + tint shared by every frosted app bar. Kept in one place so the
- * album header, the root Albums header, Settings, Trash and Search all match.
+ * Revision 2 matte header slab: an opaque raised surface whose bottom corners
+ * are rounded, with a soft dark shadow falling onto the scrolling content.
+ * The old frosted blur/gradient is intentionally gone.
  */
-val FrostedHazeStyle = HazeStyle(
-    blurRadius = 18.dp,
-    tints = listOf(HazeTint(AmoledBlack.copy(alpha = 0.35f))),
-)
-
-/** Translucent gradient scrim drawn beneath the blurred app bar. */
-val FrostedBarScrim = Brush.verticalGradient(
-    listOf(AmoledBlack.copy(alpha = 0.6f), AmoledBlack.copy(alpha = 0.25f)),
-)
+private val HeaderSlabShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
 
 /**
- * Top content padding a frosted screen's scroll list needs so its first item
- * clears the status bar and the app bar, plus [extra] for the list's own spacing.
+ * Top content padding a screen's scroll list needs so its first item clears
+ * the status bar and the app bar, plus [extra] for the list's own spacing.
  */
 @Composable
 fun frostedContentTopPadding(extra: Dp = 0.dp): Dp =
     WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + AppBarHeight + extra
 
 /**
- * App-bar scaffold that frosts [header] over scrolling content.
+ * App-bar scaffold: [header] sits on a raised matte slab above [content].
  *
- * [content] receives the modifier it must apply to its scrollable root so the bar
- * can sample it as a backdrop; callers reserve enough top content padding to clear
- * the bar so items scroll underneath instead of starting below it.
- *
- * [enabled] turns the (expensive) backdrop blur off while this screen is covered
- * by another, leaving just the scrim.
+ * [enabled] is kept for callers that gate expensive effects during transitions;
+ * the matte slab itself has no blur cost so it is always fully drawn.
  *
  * [background] paints the whole screen behind both the content and the header.
- * Screens whose content is a transparent list (Settings, Folders, Trash) must
- * pass an opaque colour so the screen beneath them cannot show through;
- * content-backed screens like the Albums grid leave it null.
  */
 @Composable
 fun FrostedHeaderScaffold(
@@ -68,25 +53,25 @@ fun FrostedHeaderScaffold(
     header: @Composable () -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val hazeState = rememberHazeState()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .then(if (background != null) Modifier.background(background) else Modifier),
     ) {
-        content(Modifier.fillMaxSize().hazeSource(state = hazeState))
+        content(Modifier.fillMaxSize())
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .fillMaxWidth()
-                .background(brush = FrostedBarScrim)
-                .then(
-                    if (enabled) {
-                        Modifier.hazeEffect(state = hazeState, style = FrostedHazeStyle)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .shadow(
+                    elevation = 10.dp,
+                    shape = HeaderSlabShape,
+                    clip = false,
+                    ambientColor = ShadowDark,
+                    spotColor = ShadowDark,
+                )
+                .background(Surface, HeaderSlabShape)
+                .border(1.dp, Border.copy(alpha = 0.55f), HeaderSlabShape),
         ) {
             header()
         }

@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -46,7 +47,15 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
+import fool.akza.foto.ui.theme.AccentWell
+import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.DeleteRed
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.RedWell
+import fool.akza.foto.ui.theme.SurfaceHi
+import fool.akza.foto.ui.theme.TextMuted
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextPrimary
 import kotlin.math.atan2
@@ -176,22 +185,18 @@ internal fun ViewerActionWheel(
             .graphicsLayer { alpha = progress.coerceIn(0f, 1f) },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            // Dark glass disc: consistently dark so icons/labels stay legible
-            // over bright (e.g. white) content, not just dark photos.
+            // Matte raised disc: flat surface fill with a soft dark offset
+            // shadow, a hairline edge and flat hover/interaction wedges. No
+            // radial gradient or specular rim.
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Black.copy(alpha = 0.42f),
-                        Color.Black.copy(alpha = 0.66f),
-                    ),
-                    center = center,
-                    radius = outer.coerceAtLeast(1f),
-                ),
-                radius = outer,
-                center = center,
+                color = Color(0x66000000),
+                radius = outer + rim * 2f,
+                center = Offset(center.x + rim * 3f, center.y + rim * 6f),
             )
+            drawCircle(color = ThemeSurface, radius = outer, center = center)
+            drawCircle(color = Border, radius = outer, center = center, style = Stroke(rim * 2f))
 
-            // Highlighted wedge.
+            // Highlighted wedge (flat tinted plate on the matte disc).
             if (hoveredIndex >= 0) {
                 val start = -90f - sector / 2f + hoveredIndex * sector
                 val wedge = Path().apply {
@@ -207,18 +212,18 @@ internal fun ViewerActionWheel(
                 drawPath(
                     path = wedge,
                     color = if (hovered == ViewerAction.Delete) {
-                        DeleteRed.copy(alpha = 0.85f)
+                        DeleteRed.copy(alpha = 0.32f)
                     } else {
-                        HoverTint
+                        AccentWell
                     },
                 )
             }
 
-            // Sector dividers.
+            // Subtle sector dividers.
             for (i in actions.indices) {
                 val a = Math.toRadians((-90.0 - sector / 2.0 + i * sector).toDouble())
                 drawLine(
-                    color = SpokeColor,
+                    color = Border,
                     start = Offset(
                         center.x + (cos(a) * hub).toFloat(),
                         center.y + (sin(a) * hub).toFloat(),
@@ -231,35 +236,30 @@ internal fun ViewerActionWheel(
                 )
             }
 
-            // Outer rim + centre hub. Each gets a dark outer stroke (visible over
-            // light content) plus a lighter inner hairline (visible over dark).
-            drawCircle(
-                color = RimShadow,
-                radius = outer,
-                center = center,
-                style = Stroke(rim * 2f),
-            )
-            drawCircle(color = RimColor, radius = outer, center = center, style = Stroke(rim))
-            drawCircle(
-                color = Color.Black.copy(alpha = 0.50f),
-                radius = hub,
-                center = center,
-            )
-            drawCircle(
-                color = RimShadow,
-                radius = hub,
-                center = center,
-                style = Stroke(rim * 2f),
-            )
-            drawCircle(color = RimColor, radius = hub, center = center, style = Stroke(rim))
+            // Recessed hub.
+            drawCircle(color = Well, radius = hub, center = center)
+            drawCircle(color = Color(0xFF111216), radius = hub, center = center, style = Stroke(rim * 2f))
+            drawCircle(color = Border, radius = hub - rim, center = center, style = Stroke(rim))
         }
 
-        // Icons + labels.
+        // Raised action wells + labels.
         actions.forEachIndexed { index, action ->
             val a = Math.toRadians((-90.0 + index * sector).toDouble())
             val ix = center.x + (cos(a) * iconRadius).toFloat()
             val iy = center.y + (sin(a) * iconRadius).toFloat()
             val selected = hovered == action
+            val delete = action == ViewerAction.Delete
+            val backingColor = when {
+                selected && delete -> DeleteRed
+                selected -> AccentWell
+                else -> SurfaceHi
+            }
+            val glyphTint = when {
+                selected && delete -> OnAccent
+                selected -> TextPrimary
+                delete -> DeleteRed
+                else -> TextPrimary
+            }
             Column(
                 modifier = Modifier
                     .graphicsLayer {
@@ -273,43 +273,34 @@ internal fun ViewerActionWheel(
                 Box(
                     modifier = Modifier
                         .size(iconBacking)
-                        .background(
-                            color = if (selected) {
-                                Color.Black.copy(alpha = 0.60f)
-                            } else {
-                                IconBacking
-                            },
-                            shape = CircleShape,
+                        .clip(CircleShape)
+                        .then(
+                            if (selected && delete) Modifier.background(DeleteRed, CircleShape)
+                            else Modifier.neumoRaised(CircleShape, elevation = 2.dp, color = backingColor),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = action.icon(),
                         contentDescription = null,
-                        tint = when {
-                            selected -> Color.White
-                            action == ViewerAction.Delete -> DeleteRed
-                            else -> TextPrimary
-                        },
+                        tint = glyphTint,
                         modifier = Modifier.size(IconSize),
                     )
                 }
                 Text(
                     text = stringResource(action.labelRes()),
-                    color = if (selected) Color.White else TextPrimary,
+                    color = TextPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    style = TextStyle(shadow = LabelShadow),
                 )
             }
         }
 
-        // Centre X (cancel). The hub is dark (see the Canvas), so a plain
-        // near-white glyph stays legible over any background.
+        // Centre X (cancel) on the recessed hub.
         Icon(
             imageVector = Icons.Outlined.Close,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.95f),
+            tint = TextMuted,
             modifier = Modifier
                 .graphicsLayer {
                     translationX = center.x - hub * 0.42f
@@ -318,9 +309,10 @@ internal fun ViewerActionWheel(
                 .size(with(density) { (hub * 0.84f).toDp() }),
         )
 
-        // "Release to …" hint.
+        // "Release to …" hint — raised matte pill.
         hovered?.let { action ->
             val label = stringResource(R.string.release_to, stringResource(action.labelRes()))
+            val deleting = action == ViewerAction.Delete
             Box(
                 modifier = Modifier
                     .graphicsLayer {
@@ -332,16 +324,13 @@ internal fun ViewerActionWheel(
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (action == ViewerAction.Delete) {
-                        DeleteRed.copy(alpha = 0.9f)
-                    } else {
-                        ThemeSurface.copy(alpha = 0.9f)
-                    },
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    color = if (deleting) DeleteRed else ThemeSurface,
+                    border = BorderStroke(1.dp, if (deleting) DeleteRed else Border),
+                    shadowElevation = 8.dp,
                 ) {
                     Text(
                         text = label,
-                        color = TextPrimary,
+                        color = if (deleting) OnAccent else TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),

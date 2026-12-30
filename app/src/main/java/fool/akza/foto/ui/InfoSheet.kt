@@ -48,6 +48,7 @@ import fool.akza.foto.data.MetadataLabel
 import fool.akza.foto.data.MetadataValue
 import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.Border
+import fool.akza.foto.ui.theme.NeumoIconButton
 import fool.akza.foto.ui.theme.Surface as SurfaceColor
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
@@ -83,7 +84,7 @@ internal fun InfoSheet(item: MediaItem, onClose: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AmoledBlack.copy(alpha = 0.6f))
+                .background(androidx.compose.ui.graphics.Color(0xFF0B0C0E).copy(alpha = 0.72f))
                 .clickable(onClick = onClose),
         )
 
@@ -99,9 +100,10 @@ internal fun InfoSheet(item: MediaItem, onClose: () -> Unit) {
                     indication = null,
                     onClick = {},
                 ),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(24.dp),
             color = SurfaceColor,
             border = BorderStroke(1.dp, Border),
+            shadowElevation = 12.dp,
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 InfoHeader(onClose = onClose)
@@ -215,14 +217,15 @@ private fun InfoHeader(onClose: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = stringResource(R.string.info_close),
-                tint = TextMuted,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        NeumoIconButton(
+            icon = Icons.Outlined.Close,
+            contentDescription = stringResource(R.string.info_close),
+            onClick = onClose,
+            size = 32.dp,
+            iconSize = 16.dp,
+            inset = true,
+            tint = TextMuted,
+        )
     }
 }
 

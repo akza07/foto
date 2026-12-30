@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -45,6 +47,8 @@ import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -58,9 +62,14 @@ import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface
 import fool.akza.foto.ui.theme.TextMuted
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.ShadowDark
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
 
-private val ShadcnRadius = RoundedCornerShape(12.dp)
+private val ShadcnRadius = RoundedCornerShape(24.dp)
 
 @Composable
 fun PermissionGate(
@@ -175,7 +184,9 @@ private fun PermissionCard(
     Column(
         modifier = Modifier
             .widthIn(max = 360.dp)
-            .background(Surface, ShadcnRadius),
+            .shadow(10.dp, ShadcnRadius, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+            .background(Surface, ShadcnRadius)
+            .border(1.dp, Border, ShadcnRadius),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(
@@ -189,15 +200,17 @@ private fun PermissionCard(
 
             Box(
                 modifier = Modifier
-                    .size(56.dp)
-                    .background(AmoledBlack, RoundedCornerShape(14.dp)),
+                    .size(62.dp)
+                    .clip(CircleShape)
+                    .background(Well)
+                    .border(1.dp, WellBorder, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.PhotoLibrary,
                     contentDescription = null,
-                    tint = TextPrimary,
-                    modifier = Modifier.size(28.dp),
+                    tint = Accent,
+                    modifier = Modifier.size(27.dp),
                 )
             }
 
@@ -230,11 +243,11 @@ private fun PermissionCard(
                 onClick = onRequest,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp),
-                shape = ShadcnRadius,
+                    .height(48.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TextPrimary,
-                    contentColor = Surface,
+                    containerColor = Accent,
+                    contentColor = OnAccent,
                 ),
             ) {
                 Text(
@@ -248,9 +261,10 @@ private fun PermissionCard(
                     onClick = onOpenSettings,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp),
-                    shape = ShadcnRadius,
+                        .height(48.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Surface,
                         contentColor = TextPrimary,
                     ),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Border),

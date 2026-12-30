@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
@@ -64,6 +65,9 @@ import fool.akza.foto.ui.theme.DeleteRed
 import fool.akza.foto.ui.theme.EmptySurface
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
+import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.OnAccent
+import fool.akza.foto.ui.theme.ShadowDark
 import fool.akza.foto.ui.theme.TextPrimary
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -150,7 +154,7 @@ internal fun TutorialScreen(onDone: () -> Unit) {
                             .padding(horizontal = 4.dp)
                             .size(if (active) 8.dp else 6.dp)
                             .clip(CircleShape)
-                            .background(if (active) TextPrimary else Border),
+                            .background(if (active) Accent else Border),
                     )
                 }
             }
@@ -167,15 +171,16 @@ internal fun TutorialScreen(onDone: () -> Unit) {
                             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                         }
                     },
-                shape = RoundedCornerShape(12.dp),
-                color = TextPrimary,
+                shape = RoundedCornerShape(16.dp),
+                color = Accent,
+                shadowElevation = 4.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(
                             if (onLastPage) R.string.tutorial_start else R.string.tutorial_next,
                         ),
-                        color = AmoledBlack,
+                        color = OnAccent,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -222,8 +227,9 @@ private fun MockCard(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth(0.86f)
             .aspectRatio(4f / 3f)
+            .shadow(6.dp, RoundedCornerShape(22.dp), clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
             .clip(RoundedCornerShape(22.dp))
-            .background(EmptySurface)
+            .background(ThemeSurface)
             .border(1.dp, Border, RoundedCornerShape(22.dp)),
     ) {
         content()
