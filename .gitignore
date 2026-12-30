@@ -28,3 +28,6 @@ keystore.properties
 
 # Local code index (regenerable)
 /.codegraph/
+
+# Local Pi design-generator scripts
+/.pi/*.js
