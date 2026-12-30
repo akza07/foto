@@ -88,7 +88,7 @@ val MatteColors = FotoColors(
 )
 
 val LocalFotoColors = staticCompositionLocalOf { AmoledColors }
-val LocalFotoAppearance = staticCompositionLocalOf { Appearance.AMOLED }
+val LocalFotoAppearance = staticCompositionLocalOf { Appearance.MATTE }
 
 /** True when the matte neumorphic treatment is active. */
 val isMatteAppearance: Boolean
@@ -137,7 +137,7 @@ val ShadowLight: Color
 
 @Composable
 fun FotoTheme(
-    appearance: Appearance = Appearance.AMOLED,
+    appearance: Appearance = Appearance.MATTE,
     content: @Composable () -> Unit,
 ) {
     val colors = if (appearance == Appearance.MATTE) MatteColors else AmoledColors

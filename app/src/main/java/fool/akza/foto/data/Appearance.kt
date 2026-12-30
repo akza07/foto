@@ -6,7 +6,7 @@ package fool.akza.foto.data
  *
  * [AMOLED] is the classic flat pure-black zinc look. [MATTE] is the revision-2
  * matte neumorphic graphite look with raised surfaces, recessed wells and a
- * soft sand accent.
+ * soft sand accent; it is the default appearance.
  */
 enum class Appearance(val key: String) {
     AMOLED("amoled"),
@@ -14,6 +14,6 @@ enum class Appearance(val key: String) {
 
     companion object {
         fun fromKey(key: String?): Appearance =
-            entries.firstOrNull { it.key == key } ?: AMOLED
+            entries.firstOrNull { it.key == key } ?: MATTE
     }
 }

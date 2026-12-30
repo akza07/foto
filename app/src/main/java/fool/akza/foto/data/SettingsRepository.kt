@@ -37,7 +37,7 @@ enum class SelectionActionPlacement(@param:StringRes val labelRes: Int) {
 
 data class AppSettings(
     /** Visual appearance; only theming changes, never behavior. */
-    val appearance: Appearance = Appearance.AMOLED,
+    val appearance: Appearance = Appearance.MATTE,
     val respectNoMedia: Boolean = true,
     val requireExplicit: Boolean = false,
     val selectedTreeUris: List<String> = emptyList(),

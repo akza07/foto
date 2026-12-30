@@ -8,9 +8,10 @@ storage, similarity, trash or metadata logic.
 
 ## Appearance selector
 
-- `data/Appearance.kt` defines the user-facing options: `AMOLED` (default) and
-  `MATTE`. The choice is persisted by `SettingsRepository` under `appearance`
-  and exposed in `AppSettings.appearance`.
+- `data/Appearance.kt` defines the user-facing options: `MATTE` (default) and
+  `AMOLED`. The choice is persisted by `SettingsRepository` under `appearance`
+  and exposed in `AppSettings.appearance`; a fresh install without a stored
+  preference resolves to `MATTE`.
 - `MainActivity` collects settings and passes `settings.appearance` to
   `FotoTheme(appearance = …)`, so switching in **Settings → Display → Appearance**
   takes effect live without restarting or reloading media.
