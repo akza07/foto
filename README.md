@@ -5,6 +5,29 @@
 
 ---
 
+## Design Preview
+
+Screens from the OpenPencil design source (`designs/foto-design.fig`) in the default **Matte** appearance:
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/showcase/matte-gallery.png"><img src="docs/showcase/matte-gallery.png" width="220" alt="Gallery — photo timeline"></a><br><sub><b>Gallery</b> — photo timeline</sub></td>
+    <td align="center"><a href="docs/showcase/matte-albums.png"><img src="docs/showcase/matte-albums.png" width="220" alt="Albums — folders and smart tiles"></a><br><sub><b>Albums</b> — folders &amp; smart tiles</sub></td>
+    <td align="center"><a href="docs/showcase/matte-actions.png"><img src="docs/showcase/matte-actions.png" width="220" alt="Viewer — radial action wheel"></a><br><sub><b>Viewer</b> — radial action wheel</sub></td>
+    <td align="center"><a href="docs/showcase/matte-search.png"><img src="docs/showcase/matte-search.png" width="220" alt="Search — ranked results"></a><br><sub><b>Search</b> — ranked results</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/showcase/matte-insights.png"><img src="docs/showcase/matte-insights.png" width="220" alt="Insights — viewing time leaderboard"></a><br><sub><b>Insights</b> — viewing time</sub></td>
+    <td align="center"><a href="docs/showcase/matte-crop.png"><img src="docs/showcase/matte-crop.png" width="220" alt="Crop editor — aspect ratio chips"></a><br><sub><b>Crop editor</b> — aspect ratios</sub></td>
+    <td align="center"><a href="docs/showcase/matte-settings.png"><img src="docs/showcase/matte-settings.png" width="220" alt="Settings — raised groups and matte switches"></a><br><sub><b>Settings</b> — raised groups &amp; switches</sub></td>
+    <td align="center"><a href="docs/showcase/matte-tutorial.png"><img src="docs/showcase/matte-tutorial.png" width="220" alt="Tutorial — five-page onboarding"></a><br><sub><b>Tutorial</b> — onboarding</sub></td>
+  </tr>
+</table>
+
+> More boards (viewer, wallpaper editor, info sheet, dialogs, both revisions) live in `designs/foto-design.fig`. **Matte** is the default appearance; **AMOLED** remains selectable in Settings → Display → Appearance.
+
+---
+
 ## 1. Overview
 
 **Foto** is a local media gallery app that:
