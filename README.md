@@ -412,6 +412,38 @@ apk-output/foto-arm64-android16-release.apk
 > ⚠️ Keep `keystore/foto-release.jks` and its passwords safe. You must use the **same
 > key** for every future release to update the app on users' devices.
 
+### Automated GitHub releases
+
+Pushing a version tag runs `.github/workflows/release.yml`, which validates the tag
+against `app/build.gradle.kts`, runs unit tests, builds the release-signed APK, and
+creates a GitHub Release with the APK attached as
+`foto-<versionName>-arm64-android16-release.apk`.
+
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts` and commit.
+2. Tag the release with `v` + the exact `versionName` and push:
+   ```bash
+   VERSION_NAME=$(sed -n 's/^[[:space:]]*versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -n1)
+   git tag -a "v${VERSION_NAME}" -m "Foto ${VERSION_NAME}"
+   git push origin main
+   git push origin "v${VERSION_NAME}"
+   ```
+   For example, versionName `2026.12.30-r5` is released by tag `v2026.12.30-r5`.
+   A tag that does not match `versionName` fails the workflow before building.
+
+Required repository secrets (**Settings → Secrets and variables → Actions**):
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | base64-encoded `keystore/foto-release.jks` as one line: `base64 -w0 keystore/foto-release.jks` (on macOS: `base64 -i keystore/foto-release.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | `storePassword` from `keystore.properties` |
+| `ANDROID_KEY_ALIAS` | `keyAlias` from `keystore.properties` |
+| `ANDROID_KEY_PASSWORD` | `keyPassword` from `keystore.properties` |
+
+The workflow fails if signing secrets are missing rather than publishing a
+debug-signed release APK. The workflow uploads the APK as a Actions artifact as well
+and creates the release with auto-generated release notes and `contents: write`
+permission (via the repository `GITHUB_TOKEN`).
+
 ---
 
 ## 8. Known Notes / Out of Scope
