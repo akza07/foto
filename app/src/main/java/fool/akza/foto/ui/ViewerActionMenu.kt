@@ -55,6 +55,7 @@ import fool.akza.foto.ui.theme.RedWell
 import fool.akza.foto.ui.theme.SurfaceHi
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.WellBorder
 import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextPrimary
@@ -178,6 +179,12 @@ internal fun ViewerActionWheel(
     val columnHalf = with(density) { SectorColumnWidth.toPx() } / 2f
     val rim = with(density) { 1.dp.toPx() }
     val hoveredIndex = hovered?.let { actions.indexOf(it) } ?: -1
+    val discColor = ThemeSurface
+    val edgeColor = Border
+    val deleteColor = DeleteRed
+    val hoverPlateColor = AccentWell
+    val hubColor = Well
+    val hubEdgeColor = WellBorder
 
     Box(
         modifier = modifier
@@ -193,8 +200,8 @@ internal fun ViewerActionWheel(
                 radius = outer + rim * 2f,
                 center = Offset(center.x + rim * 3f, center.y + rim * 6f),
             )
-            drawCircle(color = ThemeSurface, radius = outer, center = center)
-            drawCircle(color = Border, radius = outer, center = center, style = Stroke(rim * 2f))
+            drawCircle(color = discColor, radius = outer, center = center)
+            drawCircle(color = edgeColor, radius = outer, center = center, style = Stroke(rim * 2f))
 
             // Highlighted wedge (flat tinted plate on the matte disc).
             if (hoveredIndex >= 0) {
@@ -212,9 +219,9 @@ internal fun ViewerActionWheel(
                 drawPath(
                     path = wedge,
                     color = if (hovered == ViewerAction.Delete) {
-                        DeleteRed.copy(alpha = 0.32f)
+                        deleteColor.copy(alpha = 0.32f)
                     } else {
-                        AccentWell
+                        hoverPlateColor
                     },
                 )
             }
@@ -223,7 +230,7 @@ internal fun ViewerActionWheel(
             for (i in actions.indices) {
                 val a = Math.toRadians((-90.0 - sector / 2.0 + i * sector).toDouble())
                 drawLine(
-                    color = Border,
+                    color = edgeColor,
                     start = Offset(
                         center.x + (cos(a) * hub).toFloat(),
                         center.y + (sin(a) * hub).toFloat(),
@@ -237,9 +244,9 @@ internal fun ViewerActionWheel(
             }
 
             // Recessed hub.
-            drawCircle(color = Well, radius = hub, center = center)
+            drawCircle(color = hubColor, radius = hub, center = center)
             drawCircle(color = Color(0xFF111216), radius = hub, center = center, style = Stroke(rim * 2f))
-            drawCircle(color = Border, radius = hub - rim, center = center, style = Stroke(rim))
+            drawCircle(color = edgeColor, radius = hub - rim, center = center, style = Stroke(rim))
         }
 
         // Raised action wells + labels.

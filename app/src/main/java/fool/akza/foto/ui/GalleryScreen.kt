@@ -171,6 +171,7 @@ import fool.akza.foto.ui.theme.NeumoIconWell
 import fool.akza.foto.ui.theme.OnAccent
 import fool.akza.foto.ui.theme.ShadowDark
 import fool.akza.foto.ui.theme.SurfaceHi
+import fool.akza.foto.ui.theme.isMatteAppearance
 import fool.akza.foto.ui.theme.Well
 import fool.akza.foto.ui.theme.WellBorder
 import fool.akza.foto.ui.theme.neumoRaised
@@ -201,6 +202,11 @@ import java.util.Locale
 private val TileShape = RoundedCornerShape(16.dp)
 private val TilePhotoShape = RoundedCornerShape(12.dp)
 private val TileWellPadding = 4.dp
+
+/** Photos sit inside the recessed well only in the Matte appearance. */
+@Composable
+private fun tileWellInset(): androidx.compose.ui.unit.Dp =
+    if (isMatteAppearance) TileWellPadding else 0.dp
 private val GridSpacing = 11.dp
 
 /** A viewer item removed by a pending delete, with its index for a slide-back Undo. */
@@ -3453,7 +3459,7 @@ internal fun ImageTile(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .padding(TileWellPadding)
+                .padding(tileWellInset())
                 .clip(TilePhotoShape),
         ) {
             if (item.isVideo) {
@@ -3498,7 +3504,7 @@ internal fun ImageTile(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(TileWellPadding)
+                    .padding(tileWellInset())
                     .clip(TilePhotoShape)
                     .background(AmoledBlack.copy(alpha = 0.45f)),
             )
@@ -3516,7 +3522,7 @@ private fun StackLayer(item: MediaItem?, modifier: Modifier, scrim: Float) {
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .padding(TileWellPadding)
+                .padding(tileWellInset())
                 .clip(TilePhotoShape),
         ) {
             if (item != null) {
@@ -3639,7 +3645,7 @@ private fun FlyInTile(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .padding(TileWellPadding)
+                .padding(tileWellInset())
                 .clip(TilePhotoShape),
         ) {
             if (item.isVideo) {
@@ -3670,7 +3676,7 @@ private fun FlyInTile(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .padding(TileWellPadding)
+                    .padding(tileWellInset())
                     .clip(TilePhotoShape)
                     .background(AmoledBlack.copy(alpha = 0.45f)),
             )

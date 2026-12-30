@@ -117,13 +117,6 @@ import kotlin.math.roundToInt
 
 private val MoreMenuShape = RoundedCornerShape(24.dp)
 
-/** Keeps white labels readable over a bright, strongly blurred photo. */
-private val ActionLabelShadow = Shadow(
-    color = AmoledBlack.copy(alpha = 0.9f),
-    offset = Offset(0f, 1f),
-    blurRadius = 3f,
-)
-
 /** Attention sampling cadence; small enough for 1s rules, cheap on the frame budget. */
 private const val SAMPLE_INTERVAL_MS = 250L
 
@@ -1362,7 +1355,7 @@ private fun MoreMenuRow(action: ViewerAction, onClick: () -> Unit) {
                 .size(34.dp)
                 .clip(CircleShape)
                 .background(Well)
-                .border(1.dp, Color(0xFF111216), CircleShape),
+                .border(1.dp, fool.akza.foto.ui.theme.WellBorder, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

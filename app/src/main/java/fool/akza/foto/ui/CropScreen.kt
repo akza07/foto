@@ -316,6 +316,9 @@ private fun CropCanvas(
     val latestOnCropChange = rememberUpdatedState(onCropChange)
     val imageAspect = bitmap.width.toFloat() / bitmap.height.toFloat()
 
+    val overlayScrim = AmoledBlack.copy(alpha = 0.58f)
+    val overlayForeground = TextPrimary
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -373,6 +376,8 @@ private fun CropCanvas(
                 display = displayRect,
                 crop = crop.toView(displayRect),
                 showEdges = aspect.ratio == null,
+                scrimColor = overlayScrim,
+                foregroundColor = overlayForeground,
             )
         }
     }
@@ -697,8 +702,10 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCropOverlay(
     display: Rect,
     crop: Rect,
     showEdges: Boolean,
+    scrimColor: Color,
+    foregroundColor: Color,
 ) {
-    val scrim = AmoledBlack.copy(alpha = 0.58f)
+    val scrim = scrimColor
     if (crop.top > display.top) {
         drawRect(
             color = scrim,
@@ -730,13 +737,13 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCropOverlay(
 
     val borderWidth = 1.5.dp.toPx()
     drawRect(
-        color = TextPrimary,
+        color = foregroundColor,
         topLeft = Offset(crop.left, crop.top),
         size = Size(crop.width, crop.height),
         style = Stroke(width = borderWidth),
     )
 
-    val grid = TextPrimary.copy(alpha = 0.35f)
+    val grid = foregroundColor.copy(alpha = 0.35f)
     val gridWidth = 1.dp.toPx()
     for (i in 1..2) {
         val x = crop.left + crop.width * i / 3f
@@ -747,7 +754,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCropOverlay(
 
     val handleLength = 20.dp.toPx()
     val handleWidth = 3.dp.toPx()
-    val handleColor = TextPrimary
+    val handleColor = foregroundColor
     fun corner(x: Float, y: Float, dx: Float, dy: Float) {
         drawLine(handleColor, Offset(x, y), Offset(x + dx, y), handleWidth)
         drawLine(handleColor, Offset(x, y), Offset(x, y + dy), handleWidth)

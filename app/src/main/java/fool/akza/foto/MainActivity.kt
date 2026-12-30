@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
             }
 
             CompositionLocalProvider(LocalWindowInsetsGuard provides insetsGuard) {
-                FotoTheme {
+                FotoTheme(appearance = settings.appearance) {
                     PermissionGate(
                         preferHighRefreshRate = preferHighRefreshRate,
                         openUri = openUri,

@@ -8,10 +8,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CallToAction
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.ui.res.stringResource
 import fool.akza.foto.R
+import fool.akza.foto.data.Appearance
 import fool.akza.foto.data.AppSettings
 import fool.akza.foto.data.GridSize
 import fool.akza.foto.data.MediaSort
@@ -35,9 +37,23 @@ internal fun DisplaySection(
     var showSortDialog by remember { mutableStateOf(false) }
     var showGridDialog by remember { mutableStateOf(false) }
     var showSelectionPlacementDialog by remember { mutableStateOf(false) }
+    var showAppearanceDialog by remember { mutableStateOf(false) }
 
     SettingsSectionHeader(title = stringResource(R.string.section_display))
     SettingsGroup {
+        SettingsActionRow(
+            title = stringResource(R.string.display_appearance_title),
+            subtitle = stringResource(
+                if (settings.appearance == Appearance.AMOLED) {
+                    R.string.display_appearance_amoled_summary
+                } else {
+                    R.string.display_appearance_matte_summary
+                },
+            ),
+            onClick = { showAppearanceDialog = true },
+            icon = Icons.Outlined.Palette,
+        )
+        SettingsDivider()
         SettingsToggleRow(
             title = stringResource(R.string.display_refresh_title),
             subtitle = stringResource(R.string.display_refresh_subtitle),
@@ -79,6 +95,32 @@ internal fun DisplaySection(
             ),
             onClick = { showSelectionPlacementDialog = true },
             icon = Icons.Outlined.CallToAction,
+        )
+    }
+
+    if (showAppearanceDialog) {
+        OptionPickerDialog(
+            title = stringResource(R.string.display_appearance_title),
+            options = Appearance.entries,
+            current = settings.appearance,
+            labelRes = { appearance ->
+                when (appearance) {
+                    Appearance.AMOLED -> R.string.appearance_amoled
+                    Appearance.MATTE -> R.string.appearance_matte
+                }
+            },
+            subtitleRes = { appearance ->
+                when (appearance) {
+                    Appearance.AMOLED -> R.string.appearance_amoled_detail
+                    Appearance.MATTE -> R.string.appearance_matte_detail
+                }
+            },
+            onSelect = { appearance ->
+                showAppearanceDialog = false
+                SettingsRepository.setAppearance(appearance)
+                onSettingsChanged()
+            },
+            onDismiss = { showAppearanceDialog = false },
         )
     }
 

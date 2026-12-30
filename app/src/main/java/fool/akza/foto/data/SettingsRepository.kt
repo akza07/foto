@@ -36,6 +36,8 @@ enum class SelectionActionPlacement(@StringRes val labelRes: Int) {
 }
 
 data class AppSettings(
+    /** Visual appearance; only theming changes, never behavior. */
+    val appearance: Appearance = Appearance.AMOLED,
     val respectNoMedia: Boolean = true,
     val requireExplicit: Boolean = false,
     val selectedTreeUris: List<String> = emptyList(),
@@ -72,6 +74,7 @@ object SettingsRepository {
     private const val KEY_PREFER_HIGH_REFRESH_RATE = "prefer_high_refresh_rate"
     private const val KEY_CONFIRM_BEFORE_DELETE = "confirm_before_delete"
     private const val KEY_LOOP_VIDEOS = "loop_videos"
+    private const val KEY_APPEARANCE = "appearance"
     private const val KEY_SORT_ORDER = "sort_order"
     private const val KEY_GRID_SIZE = "grid_size"
     private const val KEY_SELECTION_ACTION_PLACEMENT = "selection_action_placement"
@@ -117,6 +120,7 @@ object SettingsRepository {
             allowSharing = prefs.getBoolean(KEY_ALLOW_SHARING, true),
             stripShareMetadata = prefs.getBoolean(KEY_STRIP_SHARE_METADATA, true),
             photoLocationAsked = prefs.getBoolean(KEY_PHOTO_LOCATION_ASKED, false),
+            appearance = Appearance.fromKey(prefs.getString(KEY_APPEARANCE, null)),
             similarityAlgorithm = runCatching {
                 SimilarityAlgorithm.valueOf(
                     prefs.getString(KEY_SIMILARITY_ALGORITHM, null)
@@ -211,6 +215,11 @@ object SettingsRepository {
 
     fun setSimilarityIndexing(value: Boolean) {
         setBoolean(KEY_SIMILARITY_INDEXING, value) { it.copy(similarityIndexing = value) }
+    }
+
+    /** Switches the interface appearance; the root composition recomposes live. */
+    fun setAppearance(value: Appearance) {
+        setString(KEY_APPEARANCE, value.key) { it.copy(appearance = value) }
     }
 
     fun addTreeUri(uri: String) {

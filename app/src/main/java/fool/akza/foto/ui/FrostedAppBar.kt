@@ -13,21 +13,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import fool.akza.foto.data.Appearance
 import fool.akza.foto.ui.theme.Border
+import fool.akza.foto.ui.theme.LocalFotoAppearance
 import fool.akza.foto.ui.theme.ShadowDark
 import fool.akza.foto.ui.theme.Surface
 
 /** Height of every app bar, excluding the status-bar inset. */
 val AppBarHeight = 56.dp
 
-/**
- * Revision 2 matte header slab: an opaque raised surface whose bottom corners
- * are rounded, with a soft dark shadow falling onto the scrolling content.
- * The old frosted blur/gradient is intentionally gone.
- */
+/** Classic AMOLED appearance: backdrop blur + tint shared by every app bar. */
+val FrostedHazeStyle = HazeStyle(
+    blurRadius = 18.dp,
+    tints = listOf(HazeTint(Color.Black.copy(alpha = 0.35f))),
+)
+
+/** Classic AMOLED appearance: translucent gradient scrim under the bars. */
+val FrostedBarScrim = Brush.verticalGradient(
+    listOf(Color.Black.copy(alpha = 0.6f), Color.Black.copy(alpha = 0.25f)),
+)
+
+/** Revision 2 matte header slab shape (rounded bottom corners only). */
 private val HeaderSlabShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
 
 /**
@@ -39,12 +55,12 @@ fun frostedContentTopPadding(extra: Dp = 0.dp): Dp =
     WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + AppBarHeight + extra
 
 /**
- * App-bar scaffold: [header] sits on a raised matte slab above [content].
+ * App-bar scaffold shared by every screen, rendered according to the active
+ * [Appearance]:
+ * - AMOLED: translucent gradient scrim + 18dp haze blur over scrolling content.
+ * - MATTE: opaque raised slab with rounded bottom corners and a soft shadow.
  *
- * [enabled] is kept for callers that gate expensive effects during transitions;
- * the matte slab itself has no blur cost so it is always fully drawn.
- *
- * [background] paints the whole screen behind both the content and the header.
+ * Screens only supply the header content; no screen branches on appearance.
  */
 @Composable
 fun FrostedHeaderScaffold(
@@ -53,27 +69,53 @@ fun FrostedHeaderScaffold(
     header: @Composable () -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .then(if (background != null) Modifier.background(background) else Modifier),
-    ) {
-        content(Modifier.fillMaxSize())
+    if (LocalFotoAppearance.current == Appearance.MATTE) {
         Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 10.dp,
-                    shape = HeaderSlabShape,
-                    clip = false,
-                    ambientColor = ShadowDark,
-                    spotColor = ShadowDark,
-                )
-                .background(Surface, HeaderSlabShape)
-                .border(1.dp, Border.copy(alpha = 0.55f), HeaderSlabShape),
+                .fillMaxSize()
+                .then(if (background != null) Modifier.background(background) else Modifier),
         ) {
-            header()
+            content(Modifier.fillMaxSize())
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = HeaderSlabShape,
+                        clip = false,
+                        ambientColor = ShadowDark,
+                        spotColor = ShadowDark,
+                    )
+                    .background(Surface, HeaderSlabShape)
+                    .border(1.dp, Border.copy(alpha = 0.55f), HeaderSlabShape),
+            ) {
+                header()
+            }
+        }
+    } else {
+        val hazeState: HazeState = rememberHazeState()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (background != null) Modifier.background(background) else Modifier),
+        ) {
+            content(Modifier.fillMaxSize().hazeSource(state = hazeState))
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .background(brush = FrostedBarScrim)
+                    .then(
+                        if (enabled) {
+                            Modifier.hazeEffect(state = hazeState, style = FrostedHazeStyle)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                header()
+            }
         }
     }
 }

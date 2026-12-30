@@ -90,12 +90,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// HUD colors tuned for contrast on the floating pill, using the shared palette
-// (Border track, TextMuted buffer, TextPrimary fill).
-private val SeekTrackColor = Well
-private val SeekBufferedColor = Border
-private val SeekFillColor = Accent
-
 /** Playback speeds offered by the speed chip, in menu order. */
 private val PlaybackSpeeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
@@ -621,6 +615,10 @@ private fun VideoSeeker(
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val seekTrackColor = Well
+    val seekBufferedColor = Border
+    val seekFillColor = Accent
+
     val trackHeight = 3.dp
     val activeTrackHeight = 5.dp
     val thumbSize = 8.dp
@@ -675,7 +673,7 @@ private fun VideoSeeker(
                 .height(animatedTrackHeight)
                 .align(Alignment.Center)
                 .clip(RoundedCornerShape(8.dp))
-                .background(SeekTrackColor),
+                .background(seekTrackColor),
         )
         // Buffered segment.
         Box(
@@ -684,7 +682,7 @@ private fun VideoSeeker(
                 .height(animatedTrackHeight)
                 .align(Alignment.CenterStart)
                 .clip(RoundedCornerShape(8.dp))
-                .background(SeekBufferedColor),
+                .background(seekBufferedColor),
         )
         // Played fill.
         Box(
@@ -693,7 +691,7 @@ private fun VideoSeeker(
                 .height(animatedTrackHeight)
                 .align(Alignment.CenterStart)
                 .clip(RoundedCornerShape(8.dp))
-                .background(SeekFillColor),
+                .background(seekFillColor),
         )
         // Thumb (always visible, minimal).
         val thumbTravelPx = with(density) { (seekerWidthPx - thumbSize.toPx()).coerceAtLeast(0f) }
@@ -704,7 +702,7 @@ private fun VideoSeeker(
                 .align(Alignment.CenterStart)
                 .size(thumbSize)
                 .clip(CircleShape)
-                .background(SeekFillColor),
+                .background(seekFillColor),
         )
     }
 }

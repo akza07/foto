@@ -396,6 +396,7 @@ private fun ViewerIllustration() {
 
 @Composable
 private fun ActionsIllustration() {
+    val ringColor = Border
     MockCard {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.size(180.dp)) {
@@ -407,12 +408,12 @@ private fun ActionsIllustration() {
                     radius = outer,
                     center = c,
                 )
-                drawCircle(color = Border, radius = outer, center = c, style = Stroke(2f))
-                drawCircle(color = Border, radius = hub, center = c, style = Stroke(2f))
+                drawCircle(color = ringColor, radius = outer, center = c, style = Stroke(2f))
+                drawCircle(color = ringColor, radius = hub, center = c, style = Stroke(2f))
                 for (i in 0 until 4) {
                     val a = Math.toRadians((-135f + i * 90f).toDouble())
                     drawLine(
-                        color = Border,
+                        color = ringColor,
                         start = Offset(c.x + (cos(a) * hub).toFloat(), c.y + (sin(a) * hub).toFloat()),
                         end = Offset(c.x + (cos(a) * outer).toFloat(), c.y + (sin(a) * outer).toFloat()),
                         strokeWidth = 2f,

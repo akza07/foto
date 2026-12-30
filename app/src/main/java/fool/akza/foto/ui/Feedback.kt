@@ -415,6 +415,7 @@ private fun IndeterminateLine(modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(1_500, easing = LinearEasing)),
         label = "busy-sweep-phase",
     )
+    val sweepColor = Accent
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -426,7 +427,7 @@ private fun IndeterminateLine(modifier: Modifier = Modifier) {
             val segment = size.width * 0.42f
             val start = (size.width + segment) * phase - segment
             drawRect(
-                color = Accent,
+                color = sweepColor,
                 topLeft = Offset(start, 0f),
                 size = Size(segment, size.height),
             )

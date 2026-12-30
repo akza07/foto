@@ -55,6 +55,8 @@
 
 ## 3. Theming, Palette, Typography, Shape, Edge-to-Edge
 
+**Appearance selector:** Settings → Display → Appearance switches the whole UI between two visual themes while keeping every behavior identical. **AMOLED** (default) is the pure-black zinc theme described in this document (frosted bars, flat surfaces, white primary actions). **Matte** is the revision-2 graphite neumorphic theme: raised cards/headers with soft dark shadows, recessed wells for tiles/inputs/toggles, a matte sand accent (`#D2B38B`) and no glossy gradients. Theming lives only in `ui/theme/` (`Theme.kt` palettes and semantic tokens, `Neumo.kt` raised/well/icon/toggle primitives, `FrostedAppBar.kt` per-appearance header treatment); screens consume semantic tokens and shared primitives, so core data/functionality is unaffected by appearance. See `docs/theming.md`.
+
 ### 3.1 Color palette (exact hex)
 
 | Token | Hex | Used for |
@@ -462,6 +464,7 @@ Real playback via single ExoPlayer per viewer session (no per-page players). Aud
 **Root order & exact copy:**
 
 1. **Display**
+   - Action+chevron “Appearance” subtitle “AMOLED · Pure-black zinc look.” or “Matte · Soft graphite neumorphic look.” → option picker **Appearance** with two options and detail lines: AMOLED / “Pure-black AMOLED with zinc surfaces and crisp accents.”; Matte / “Graphite surfaces with soft raised layers and recessed wells.” Selecting switches the theme immediately (persisted in settings; no restart, no media reload).
    - Toggle “Prefer 120Hz refresh rate” / “Run the display at up to 120Hz on supported devices.” (default on).
    - Action+chevron “Sort order” / “How media and folders are ordered.” trailing current label → dialog Newest/Oldest/Name A–Z/Z–A (default Newest).
    - Action+chevron “Grid size” / “Thumbnail density in the grid.” trailing label → dialog Small (88dp) / Medium (112dp default) / Large (144dp).
