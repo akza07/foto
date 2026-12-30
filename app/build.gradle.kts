@@ -23,8 +23,8 @@ android {
         targetSdk = 37
         // Date-based versioning (see AGENTS.md): YYMMDD * 100 + daily build
         // number (00 for the first build of the day).
-        versionCode = 26123010
-        versionName = "2026.12.30-r11"
+        versionCode = 26123100
+        versionName = "2026.12.31"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
