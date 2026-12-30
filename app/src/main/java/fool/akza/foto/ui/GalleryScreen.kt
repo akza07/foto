@@ -62,7 +62,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.FilterList
@@ -1896,7 +1896,7 @@ fun GalleryScreen(
                     if (canUndoDelete) R.string.confirm_badge_trash
                     else R.string.confirm_badge_permanent,
                 ),
-                badgeIcon = if (canUndoDelete) Icons.Outlined.Undo else Icons.Outlined.WarningAmber,
+                badgeIcon = if (canUndoDelete) Icons.AutoMirrored.Outlined.Undo else Icons.Outlined.WarningAmber,
                 onConfirm = {
                     pendingDeleteItem = null
                     requestDelete(deleteTarget)
@@ -1974,7 +1974,7 @@ fun GalleryScreen(
                     if (canUndoDelete) R.string.confirm_badge_trash
                     else R.string.confirm_badge_permanent,
                 ),
-                badgeIcon = if (canUndoDelete) Icons.Outlined.Undo else Icons.Outlined.WarningAmber,
+                badgeIcon = if (canUndoDelete) Icons.AutoMirrored.Outlined.Undo else Icons.Outlined.WarningAmber,
                 onConfirm = {
                     pendingBatchDelete = null
                     requestBatchDelete(batch)

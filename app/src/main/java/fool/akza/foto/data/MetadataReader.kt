@@ -155,13 +155,12 @@ internal object MetadataReader {
             R.string.info_aperture,
             formatAperture(attribute(ExifInterface.TAG_F_NUMBER)),
         )
-        // Cameras write ISO under PhotographicSensitivity since EXIF 2.3; the
-        // older ISOSpeedRatings tag is the fallback for legacy files. Only the
-        // tag we actually show is consumed, so the other stays in the tail.
-        val modernIso = attribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
-        val iso = modernIso ?: attribute(ExifInterface.TAG_ISO_SPEED_RATINGS)
-        if (modernIso != null) used += ExifInterface.TAG_ISO_SPEED_RATINGS
-        exposure.text(R.string.info_iso, iso)
+        // ExifInterface resolves the legacy EXIF 2.2 ISOSpeedRatings tag to
+        // PhotographicSensitivity internally, so this covers both writers.
+        exposure.text(
+            R.string.info_iso,
+            attribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY),
+        )
         exposure.text(
             R.string.info_focal_length,
             formatMillimetres(attribute(ExifInterface.TAG_FOCAL_LENGTH)),
@@ -207,14 +206,14 @@ internal object MetadataReader {
 
         // --- Location ---
         val location = SectionDraft(MetadataGroup.LOCATION)
-        val latLong = FloatArray(2)
-        if (exif.getLatLong(latLong)) {
+        val latLong = exif.getLatLong()
+        if (latLong != null && latLong.size >= 2) {
             used += ExifInterface.TAG_GPS_LATITUDE
             used += ExifInterface.TAG_GPS_LATITUDE_REF
             used += ExifInterface.TAG_GPS_LONGITUDE
             used += ExifInterface.TAG_GPS_LONGITUDE_REF
-            location.text(R.string.info_latitude, formatCoordinate(latLong[0].toDouble(), true))
-            location.text(R.string.info_longitude, formatCoordinate(latLong[1].toDouble(), false))
+            location.text(R.string.info_latitude, formatCoordinate(latLong[0], true))
+            location.text(R.string.info_longitude, formatCoordinate(latLong[1], false))
         }
         // Altitude is a rational with a separate above/below-datum flag; reading
         // it from the tags keeps us off the deprecated getAltitude() accessor.

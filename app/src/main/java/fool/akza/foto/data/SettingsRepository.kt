@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** How the gallery orders media within folders and folders themselves. */
-enum class MediaSort(@StringRes val labelRes: Int) {
+enum class MediaSort(@param:StringRes val labelRes: Int) {
     DATE_NEWEST(R.string.sort_newest),
     DATE_OLDEST(R.string.sort_oldest),
     NAME_ASC(R.string.sort_name_asc),
@@ -19,7 +19,7 @@ enum class MediaSort(@StringRes val labelRes: Int) {
 }
 
 /** Thumbnail grid density: the minimum tile width in dp. */
-enum class GridSize(@StringRes val labelRes: Int, val minTileDp: Int) {
+enum class GridSize(@param:StringRes val labelRes: Int, val minTileDp: Int) {
     SMALL(R.string.grid_small, 80),
     MEDIUM(R.string.grid_medium, 112),
     LARGE(R.string.grid_large, 144),
@@ -29,7 +29,7 @@ enum class GridSize(@StringRes val labelRes: Int, val minTileDp: Int) {
  * Edge the multi-select actions sit on. Sides keep the actions inside the
  * thumb's reach in one-handed use; [BOTTOM] is the original full-width bar.
  */
-enum class SelectionActionPlacement(@StringRes val labelRes: Int) {
+enum class SelectionActionPlacement(@param:StringRes val labelRes: Int) {
     RIGHT(R.string.selection_placement_right),
     LEFT(R.string.selection_placement_left),
     BOTTOM(R.string.selection_placement_bottom),

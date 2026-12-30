@@ -74,8 +74,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private data class TutorialPage(
-    @StringRes val title: Int,
-    @StringRes val body: Int,
+    @param:StringRes val title: Int,
+    @param:StringRes val body: Int,
     val illustration: @Composable () -> Unit,
 )
 

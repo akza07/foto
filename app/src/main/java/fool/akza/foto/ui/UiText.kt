@@ -13,8 +13,8 @@ import androidx.compose.ui.res.stringResource
  * changes; storing the resource reference instead keeps both correct.
  */
 internal sealed interface UiText {
-    data class Res(@StringRes val id: Int, val args: List<Any> = emptyList()) : UiText
-    data class Qty(@PluralsRes val id: Int, val count: Int) : UiText
+    data class Res(@param:StringRes val id: Int, val args: List<Any> = emptyList()) : UiText
+    data class Qty(@param:PluralsRes val id: Int, val count: Int) : UiText
 
     @Composable
     fun resolve(): String = when (this) {

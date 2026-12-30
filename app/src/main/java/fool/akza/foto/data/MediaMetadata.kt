@@ -8,7 +8,7 @@ import fool.akza.foto.R
  * order: file facts first, then the media-specific technical blocks, then the
  * capture blocks, and finally the verbatim tag dump.
  */
-enum class MetadataGroup(@StringRes val titleRes: Int) {
+enum class MetadataGroup(@param:StringRes val titleRes: Int) {
     FILE(R.string.info_section_file),
     IMAGE(R.string.info_section_image),
     PNG_TEXT(R.string.info_section_png_text),
@@ -28,7 +28,7 @@ enum class MetadataGroup(@StringRes val titleRes: Int) {
  * tag name so nothing gets lost in translation.
  */
 sealed interface MetadataLabel {
-    data class Res(@StringRes val id: Int) : MetadataLabel
+    data class Res(@param:StringRes val id: Int) : MetadataLabel
 
     /** Humanized EXIF tag name, e.g. `Aperture Value`. */
     data class Tag(val name: String) : MetadataLabel
@@ -42,7 +42,7 @@ sealed interface MetadataLabel {
 sealed interface MetadataValue {
     data class Text(val text: String) : MetadataValue
 
-    data class Res(@StringRes val id: Int) : MetadataValue
+    data class Res(@param:StringRes val id: Int) : MetadataValue
 }
 
 /** One label/value pair in the info sheet. */

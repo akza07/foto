@@ -18,8 +18,8 @@ import fool.akza.foto.R
  * instead of re-reading every file.
  */
 enum class SimilarityAlgorithm(
-    @StringRes val labelRes: Int,
-    @StringRes val descriptionRes: Int,
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val descriptionRes: Int,
 ) {
     /** 2D DCT, keeping the lowest 8×8 frequencies. The default. */
     PHASH(
@@ -55,8 +55,8 @@ enum class SimilarityAlgorithm(
  * matches), and the rest of the app has no numeric-input control to match.
  */
 enum class SimilaritySensitivity(
-    @StringRes val labelRes: Int,
-    @StringRes val descriptionRes: Int,
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val descriptionRes: Int,
     val maxDistance: Int,
 ) {
     STRICT(

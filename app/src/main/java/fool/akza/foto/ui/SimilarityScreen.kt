@@ -70,7 +70,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material.icons.rounded.Check
@@ -521,7 +521,7 @@ internal fun SimilarityScreen(
                     if (canUndoDelete) R.string.confirm_badge_trash
                     else R.string.confirm_badge_permanent,
                 ),
-                badgeIcon = if (canUndoDelete) Icons.Outlined.Undo else Icons.Outlined.WarningAmber,
+                badgeIcon = if (canUndoDelete) Icons.AutoMirrored.Outlined.Undo else Icons.Outlined.WarningAmber,
                 onConfirm = {
                     pendingSelectionDelete = null
                     clearSelection()
@@ -550,7 +550,7 @@ internal fun SimilarityScreen(
             confirmLabel = stringResource(R.string.similarity_action_keep_best),
             destructive = true,
             badge = stringResource(R.string.confirm_badge_trash),
-            badgeIcon = Icons.Outlined.Undo,
+            badgeIcon = Icons.AutoMirrored.Outlined.Undo,
             onConfirm = {
                 keepTarget = null
                 onKeepBest(group)

@@ -142,7 +142,7 @@ private val WallpaperTargets = listOf(
 
 private data class TargetTab(
     val target: WallpaperTarget,
-    @StringRes val labelRes: Int,
+    @param:StringRes val labelRes: Int,
     val icon: ImageVector,
 )
 
