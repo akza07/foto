@@ -27,18 +27,29 @@ stages in a single scripted workflow:
 - Non-Pi agents can ignore this section and use their own native delegation or
   serial execution.
 
-## On task completion
-If task is completed, then produce an output to `apk-output/foto-arm64-android16-release.apk` so that user can install, test and provide feedback for further improvement.
-Then perform `cp apk-output/foto-arm64-android16-release.apk /media/XYZ/DiffusionArt/foto-arm64-android16-release.apk` for the system to copy the file to the device.
+## Building the APK
+Do **not** build the release APK automatically on task completion. Only run a
+build when either:
+
+- debugging in the emulator (use a debug build, e.g.
+  `./gradlew :app:assembleDebug`), or
+- the user explicitly asks for a release APK build.
+
+When the user explicitly asks for a release build, write it to
+`apk-output/foto-arm64-android16-release.apk` so the user can install and test,
+then copy it with
+`cp apk-output/foto-arm64-android16-release.apk /media/XYZ/DiffusionArt/foto-arm64-android16-release.apk`
+for the system to copy the file to the device. Without an explicit release
+build request, leave `apk-output/` and the diffusion folder untouched.
 
 - **App identity**: application ID `fool.akza.foto`, launcher name `Foto`.
 
 ### Branch-safe artifacts (parallel sessions)
 
-The two canonical paths above are owned by the **main** branch. A parallel
-feature/experiment branch must never write them: doing so silently replaces the
-main-branch APK (and its diffusion copy), so the next install runs the wrong
-code.
+The two canonical paths above are owned by the **main** branch and are written
+only for an explicit user-requested release build. A parallel feature/experiment
+branch must never write them: doing so silently replaces the main-branch APK
+(and its diffusion copy), so the next install runs the wrong code.
 
 - Detect the branch with `git branch --show-current`. On `main` (or `master`),
   use the canonical names exactly as above.
