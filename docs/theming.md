@@ -14,6 +14,10 @@ storage, similarity, trash or metadata logic.
 - `MainActivity` collects settings and passes `settings.appearance` to
   `FotoTheme(appearance = …)`, so switching in **Settings → Display → Appearance**
   takes effect live without restarting or reloading media.
+- `MainActivity.syncLauncherIcon` also switches the enabled `.IconAmoled` /
+  `.IconMatte` `<activity-alias>` via `setComponentEnabledSetting(..., DONT_KILL_APP)`,
+  so the launcher icon matches the selected appearance: the flat AMOLED aperture
+  or the sculpted Matte print (see DESIGN.md §3.5).
 - Features and screen behavior are identical in both appearances.
 
 ## Theme layer (`ui/theme/`)
@@ -37,7 +41,9 @@ storage, similarity, trash or metadata logic.
 
 1. Add an enum entry to `Appearance` with a stable persisted key.
 2. Add a `FotoColors` palette in `Theme.kt` and map it in `FotoTheme`.
-3. Any component that needs a different *shape* or surface treatment branches
+3. Add a launcher `<activity-alias>` with its icon set and extend
+   `MainActivity.syncLauncherIcon` so the home-screen icon follows the appearance.
+4. Any component that needs a different *shape* or surface treatment branches
    inside `ui/theme/` primitives (not inside feature screens).
 
 ## Adding or changing a screen

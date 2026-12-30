@@ -1,17 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <!-- Foto launcher — full icon (standalone / legacy / store art).
-       Near-black squircle with a hairline edge; the foreground is the central
-       72dp of the 108dp adaptive layer (1.5x about centre). -->
-  <rect width="512" height="512" rx="116" fill="#09090B"/>
-  <rect x="1.5" y="1.5" width="509" height="509" rx="114.5" fill="none" stroke="#3F3F46" stroke-width="3"/>
+       The foreground is the central 72dp of the 108dp adaptive layer (1.5x about centre). -->
+  <rect width="512" height="512" rx="116" fill="#000000"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="114.5" fill="none" stroke="#27272A" stroke-width="3"/>
   <g transform="translate(-128 -128) scale(1.5)">
-  <!-- Offset zinc sheet behind the print -->
-  <path d="M208 112 H304 C339.35 112 368 140.65 368 176 V272 C368 307.35 339.35 336 304 336 H208 C172.65 336 144 307.35 144 272 V176 C144 140.65 172.65 112 208 112 Z" fill="#27272A" stroke="#3F3F46" stroke-width="2"/>
-  <!-- Matte sand print -->
-  <path d="M184 148 H288 C323.35 148 352 176.65 352 212 V316 C352 351.35 323.35 380 288 380 H184 C148.65 380 120 351.35 120 316 V212 C120 176.65 148.65 148 184 148 Z" fill="#D2B38B"/>
-  <!-- Ivory sun -->
-  <path d="M260 206 C260 190.54 272.54 178 288 178 C303.46 178 316 190.54 316 206 C316 221.46 303.46 234 288 234 C272.54 234 260 221.46 260 206 Z" fill="#FAFAFA"/>
-  <!-- Charcoal ridge -->
-  <path d="M120 300 L186 236 C193.33 228.67 200.67 228.67 208 236 L248 276 C253.33 281.33 258.67 281.33 264 276 L296 244 C303.33 236.67 310.67 236.67 318 244 L352 278 V316 C352 351.35 323.35 380 288 380 H184 C148.65 380 120 351.35 120 316 Z" fill="#18181B"/>
+  <path d="M108 256 C108 174.26 174.26 108 256 108 C337.74 108 404 174.26 404 256 C404 337.74 337.74 404 256 404 C174.26 404 108 337.74 108 256 Z" fill="#FAFAFA"/>
+  <path d="M256 206 C280.81 169.49 327.71 157.3 374.74 156.37" fill="none" stroke="#000000" stroke-width="11"/>
+  <path d="M299.3 231 C343.33 234.23 377.33 268.75 401.65 309.01" fill="none" stroke="#000000" stroke-width="11"/>
+  <path d="M299.3 281 C318.52 320.74 305.62 367.45 282.92 408.65" fill="none" stroke="#000000" stroke-width="11"/>
+  <path d="M256 306 C231.19 342.51 184.29 354.7 137.26 355.63" fill="none" stroke="#000000" stroke-width="11"/>
+  <path d="M212.7 281 C168.67 277.77 134.67 243.25 110.35 202.99" fill="none" stroke="#000000" stroke-width="11"/>
+  <path d="M212.7 231 C193.48 191.26 206.38 144.55 229.08 103.35" fill="none" stroke="#000000" stroke-width="11"/>
+  <path d="M256 206 L299.3 231 L299.3 281 L256 306 L212.7 281 L212.7 231 Z" fill="#EF4444"/>
   </g>
 </svg>

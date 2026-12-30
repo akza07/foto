@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Foto launcher — full icon (standalone / legacy / store art).
+       The foreground is the central 72dp of the 108dp adaptive layer (1.5x about centre). -->
+  <rect width="512" height="512" rx="116" fill="#1B1C20"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="114.5" fill="none" stroke="#2A2B32" stroke-width="3"/>
+  <g transform="translate(-128 -128) scale(1.5)">
+<defs>
+    <filter id="raised" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="11" result="b"/>
+      <feOffset in="b" dx="0" dy="9" result="o"/>
+      <feFlood flood-color="#070709" flood-opacity="0.85" result="c"/>
+      <feComposite in="c" in2="o" operator="in" result="s"/>
+      <feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="glyph" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="5" result="b"/>
+      <feOffset in="b" dx="0" dy="4" result="o"/>
+      <feFlood flood-color="#070709" flood-opacity="0.8" result="c"/>
+      <feComposite in="c" in2="o" operator="in" result="s"/>
+      <feMerge><feMergeNode in="s"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Cast shadow under the raised tile -->
+  <path d="M194 118 H318 C359.97 118 394 152.03 394 194 V318 C394 359.97 359.97 394 318 394 H194 C152.03 394 118 359.97 118 318 V194 C118 152.03 152.03 118 194 118 Z" fill="#0A0A0C" opacity="0.7" transform="translate(2 16)"/>
+  <!-- Raised graphite tile -->
+  <path d="M194 118 H318 C359.97 118 394 152.03 394 194 V318 C394 359.97 359.97 394 318 394 H194 C152.03 394 118 359.97 118 318 V194 C118 152.03 152.03 118 194 118 Z" fill="#30323A" stroke="#444650" stroke-width="2" filter="url(#raised)"/>
+  <!-- Recessed well -->
+  <path d="M200 146 H312 C341.82 146 366 170.18 366 200 V312 C366 341.82 341.82 366 312 366 H200 C170.18 366 146 341.82 146 312 V200 C146 170.18 170.18 146 200 146 Z" fill="#141518" stroke="#0E0F12" stroke-width="2"/>
+  <!-- Raised ivory sun -->
+  <path d="M258 206 C258 189.43 271.43 176 288 176 C304.57 176 318 189.43 318 206 C318 222.57 304.57 236 288 236 C271.43 236 258 222.57 258 206 Z" fill="#EDEDF0" stroke="#FFFFFF" stroke-width="1" filter="url(#glyph)"/>
+  <!-- Raised matte-sand ridge -->
+  <path d="M148 294 L198 244 C206 236 214 236 222 244 L262 284 C268.67 290.67 275.33 290.67 282 284 L310 256 C318 248 326 248 334 256 L364 286 V312 C364 340.72 340.72 364 312 364 H200 C171.28 364 148 340.72 148 312 Z" fill="#D2B38B" stroke="#E8CFA9" stroke-width="2" filter="url(#glyph)"/>
+  </g>
+</svg>

@@ -1,7 +1,9 @@
 package fool.akza.foto
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
@@ -19,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import fool.akza.foto.data.Appearance
 import fool.akza.foto.data.GalleryEvents
 import fool.akza.foto.data.GallerySnapshot
 import fool.akza.foto.data.SettingsRepository
@@ -45,6 +48,33 @@ class MainActivity : ComponentActivity() {
     /** A media Uri handed to us by another app (VIEW/SEND), consumed by the UI. */
     private val pendingOpenUri = MutableStateFlow<Uri?>(null)
 
+    /** Enables the launcher alias whose icon matches the selected appearance. */
+    private fun syncLauncherIcon(appearance: Appearance) {
+        val pm = packageManager
+        val flags = PackageManager.DONT_KILL_APP
+        val amoled = ComponentName(this, "$packageName.IconAmoled")
+        val matte = ComponentName(this, "$packageName.IconMatte")
+        val (enable, disable) = if (appearance == Appearance.MATTE) {
+            matte to amoled
+        } else {
+            amoled to matte
+        }
+        if (pm.getComponentEnabledSetting(disable) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+            pm.setComponentEnabledSetting(
+                disable,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                flags,
+            )
+        }
+        if (pm.getComponentEnabledSetting(enable) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            pm.setComponentEnabledSetting(
+                enable,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                flags,
+            )
+        }
+    }
+
     /** Off-main-thread scope for the launch snapshot prefetch. */
     private val snapshotScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -68,6 +98,7 @@ class MainActivity : ComponentActivity() {
         // Initialize settings so the persisted "prefer 120Hz" flag is available to
         // the composition below (GalleryScreen also calls init — it's idempotent).
         SettingsRepository.init(this)
+        syncLauncherIcon(SettingsRepository.settings.value.appearance)
 
         // Set up the Coil image-loader-backed thumbnail cache before any Compose
         // code runs so the first gallery frame can already hit it.
@@ -99,6 +130,11 @@ class MainActivity : ComponentActivity() {
                 window.attributes = window.attributes.apply {
                     preferredRefreshRate = if (preferHighRefreshRate) 120f else 0f
                 }
+            }
+
+            // The home-screen icon follows the selected appearance.
+            LaunchedEffect(settings.appearance) {
+                syncLauncherIcon(settings.appearance)
             }
 
             CompositionLocalProvider(LocalWindowInsetsGuard provides insetsGuard) {

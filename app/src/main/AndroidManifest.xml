@@ -42,11 +42,6 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density|uiMode|locale|fontScale|assetsPaths">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
             <!-- Open a single image/video handed over by another app. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -64,6 +59,35 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+
+        <!-- One launcher alias is enabled at a time, so the home-screen icon
+             matches the selected appearance: flat AMOLED aperture vs. the
+             soft sculpted Matte print. Both target MainActivity. -->
+        <activity-alias
+            android:name=".IconAmoled"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconMatte"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_matte"
+            android:roundIcon="@mipmap/ic_launcher_matte_round">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
     </application>
 
