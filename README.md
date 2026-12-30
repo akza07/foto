@@ -417,7 +417,11 @@ apk-output/foto-arm64-android16-release.apk
 Pushing a version tag runs `.github/workflows/release.yml`, which validates the tag
 against `app/build.gradle.kts`, runs unit tests, builds the release-signed APK, and
 creates a GitHub Release with the APK attached as
-`foto-<versionName>-arm64-android16-release.apk`.
+`foto-<versionName>-arm64-android16-release.apk`. Release notes are generated from
+the commits since the previous tag and grouped into Features, Fixes, Performance
+and Maintenance, with build metadata, APK SHA-256 and a full-diff link appended.
+Release titles follow `Foto <versionName>` (experimental pre-releases use an
+`-exp` suffix).
 
 1. Bump `versionCode` and `versionName` in `app/build.gradle.kts` and commit.
 2. Tag the release with `v` + the exact `versionName` and push:
@@ -440,8 +444,8 @@ Required repository secrets (**Settings → Secrets and variables → Actions**)
 | `ANDROID_KEY_PASSWORD` | `keyPassword` from `keystore.properties` |
 
 The workflow fails if signing secrets are missing rather than publishing a
-debug-signed release APK. The workflow uploads the APK as a Actions artifact as well
-and creates the release with auto-generated release notes and `contents: write`
+debug-signed release APK. The workflow uploads the APK as a GitHub Actions artifact
+as well and creates the release with the categorized changelog and `contents: write`
 permission (via the repository `GITHUB_TOKEN`).
 
 ---

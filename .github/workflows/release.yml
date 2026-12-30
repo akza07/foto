@@ -95,7 +95,9 @@ jobs:
           mkdir -p dist
           APK_NAME="foto-${VERSION_NAME}-arm64-android16-release.apk"
           cp app/build/outputs/apk/release/app-release.apk "dist/${APK_NAME}"
+          APK_SHA256=$(sha256sum "dist/${APK_NAME}" | awk '{print $1}')
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          echo "APK_SHA256=${APK_SHA256}" >> "$GITHUB_ENV"
           ls -lh "dist/${APK_NAME}"
 
       - name: Upload workflow artifact
@@ -104,6 +106,100 @@ jobs:
           name: foto-${{ env.VERSION_NAME }}-arm64-android16-release
           path: dist/*.apk
           if-no-files-found: error
+
+      - name: Generate release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          version_name = os.environ["VERSION_NAME"]
+          version_code = os.environ["VERSION_CODE"]
+          apk_name = os.environ["APK_NAME"]
+          apk_sha = os.environ["APK_SHA256"]
+
+          def git(*args):
+              return subprocess.run(
+                  ["git", *args], check=True, text=True, capture_output=True
+              ).stdout
+
+          prev = ""
+          try:
+              prev = git(
+                  "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", f"{tag}^"
+              ).strip()
+          except subprocess.CalledProcessError:
+              pass
+          if prev == tag:
+              prev = ""
+
+          rev_range = f"{prev}..{tag}" if prev else tag
+          log = git("log", "--no-merges", "--format=%H%x1f%h%x1f%s", rev_range)
+
+          order = ["\u2728 Features", "\U0001f41b Fixes", "\u26a1 Performance", "\U0001f6e0\ufe0f Maintenance"]
+          buckets = {name: [] for name in order}
+          pattern = re.compile(
+              r"^(?P<type>[A-Za-z]+)(?:\((?P<scope>[^)]+)\))?!?:\s*(?P<summary>.+)$"
+          )
+
+          for line in log.splitlines():
+              if not line.strip():
+                  continue
+              full, short, subject = line.split("\x1f", 2)
+              if subject.startswith("chore(release): date version"):
+                  continue
+              match = pattern.match(subject)
+              if match:
+                  ctype = match.group("type").lower()
+                  scope = match.group("scope")
+                  summary = match.group("summary")
+              else:
+                  ctype, scope, summary = "", None, subject
+              if ctype == "feat":
+                  title = order[0]
+              elif ctype == "fix":
+                  title = order[1]
+              elif ctype == "perf":
+                  title = order[2]
+              else:
+                  title = order[3]
+              label = f"**{scope}:** {summary}" if scope else summary
+              buckets[title].append(
+                  f"- {label} ([{short}](https://github.com/{repo}/commit/{full}))"
+              )
+
+          lines = [
+              f"**Build:** `{version_name}` \u00b7 versionCode `{version_code}`",
+              f"**APK:** `{apk_name}` \u00b7 arm64-v8a \u00b7 Android 10+ \u00b7 release-signed",
+              f"**SHA-256:** `{apk_sha}`",
+              "",
+          ]
+          has_changes = False
+          for title in order:
+              entries = buckets[title]
+              if not entries:
+                  continue
+              has_changes = True
+              lines.append(f"### {title}")
+              lines.extend(entries)
+              lines.append("")
+          if not has_changes:
+              lines.extend(["No user-facing changes since the previous release.", ""])
+          if prev:
+              lines.append(
+                  f"**Previous release:** [`{prev}`](https://github.com/{repo}/releases/tag/{prev})"
+                  f" \u00b7 **Full diff:** https://github.com/{repo}/compare/{prev}...{tag}"
+              )
+          else:
+              lines.append(f"**Full diff:** https://github.com/{repo}/commits/{tag}")
+
+          with open("release-notes.md", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
 
       - name: Create GitHub Release
         shell: bash
@@ -114,5 +210,5 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" "dist/${APK_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "Foto ${VERSION_NAME}" \
-            --generate-notes \
+            --notes-file release-notes.md \
             --verify-tag
