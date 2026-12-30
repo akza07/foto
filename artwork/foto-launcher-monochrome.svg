@@ -1,8 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- Foto launcher — themed (monochrome) icon. All-white, tinted by the system. -->
-  <g fill="#FFFFFF" stroke="#FFFFFF">
-    <rect x="170" y="170" width="172" height="172" rx="54" fill="none" stroke-width="27" stroke-linejoin="round"/>
-    <path d="M201,214 a15,15 0 1,0 30,0 a15,15 0 1,0 -30,0 Z" stroke="none"/>
-    <path d="M205 306 L246 263 L272 289 L297 266 L307 283 L307 306 Z" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
-  </g>
+  <!-- Foto launcher — themed (monochrome) icon. All-white, tinted by the system.
+       A single even-odd compound path: the print with negative-space sun and ridge. -->
+  <path d="M184 148 H288 C323.35 148 352 176.65 352 212 V316 C352 351.35 323.35 380 288 380 H184 C148.65 380 120 351.35 120 316 V212 C120 176.65 148.65 148 184 148 Z M260 206 C260 190.54 272.54 178 288 178 C303.46 178 316 190.54 316 206 C316 221.46 303.46 234 288 234 C272.54 234 260 221.46 260 206 Z M138 298 L188 248 C194.67 241.33 201.33 241.33 208 248 L246 286 C252.67 292.67 259.33 292.67 266 286 L296 256 C302.67 249.33 309.33 249.33 316 256 L334 274 V316 C334 341.41 313.41 362 288 362 H184 C158.59 362 138 341.41 138 316 Z" fill="#FFFFFF" fill-rule="evenodd"/>
 </svg>

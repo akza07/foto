@@ -3,31 +3,16 @@
   Foto adaptive-icon monochrome (themed) layer.
 
   Source of truth: artwork/foto-launcher-monochrome.svg
-  The system tints this single-colour silhouette; the card is dropped so the
-  glyph reads cleanly at small sizes.
+  The system tints this single-colour silhouette; a single even-odd compound
+  path cuts the sun and ridge out of the print so it reads at small sizes.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="512"
     android:viewportHeight="512">
-    <!-- Photo frame -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="27"
-        android:strokeLineJoin="round"
-        android:pathData="M224,170 H288 A54,54 0 0 1 342,224 V288 A54,54 0 0 1 288,342 H224 A54,54 0 0 1 170,288 V224 A54,54 0 0 1 224,170 Z" />
-    <!-- Sun -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M201,214 a15,15 0 1 0 30,0 a15,15 0 1 0 -30,0 Z" />
-    <!-- Peaks -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="14"
-        android:strokeLineJoin="round"
-        android:strokeLineCap="round"
-        android:pathData="M205,306 L246,263 L272,289 L297,266 L307,283 L307,306 Z" />
+        android:fillType="evenOdd"
+        android:pathData="M184 148 H288 C323.35 148 352 176.65 352 212 V316 C352 351.35 323.35 380 288 380 H184 C148.65 380 120 351.35 120 316 V212 C120 176.65 148.65 148 184 148 Z M260 206 C260 190.54 272.54 178 288 178 C303.46 178 316 190.54 316 206 C316 221.46 303.46 234 288 234 C272.54 234 260 221.46 260 206 Z M138 298 L188 248 C194.67 241.33 201.33 241.33 208 248 L246 286 C252.67 292.67 259.33 292.67 266 286 L296 256 C302.67 249.33 309.33 249.33 316 256 L334 274 V316 C334 341.41 313.41 362 288 362 H184 C158.59 362 138 341.41 138 316 Z" />
 </vector>

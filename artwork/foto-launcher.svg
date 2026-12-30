@@ -1,14 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <!-- Foto launcher — full icon (standalone / legacy / store art).
-       Squircle background (zinc-950) with a hairline edge so the icon
-       separates from dark wallpapers, plus the zinc card + photo glyph. -->
+       Near-black squircle with a hairline edge; the foreground is the central
+       72dp of the 108dp adaptive layer (1.5x about centre). -->
   <rect width="512" height="512" rx="116" fill="#09090B"/>
   <rect x="1.5" y="1.5" width="509" height="509" rx="114.5" fill="none" stroke="#3F3F46" stroke-width="3"/>
-  <!-- The masked adaptive view: centre 72/108 of the layer, scaled to fill. -->
-  <g transform="translate(-85.3333 -85.3333) scale(1.5)">
-    <rect x="123" y="123" width="266" height="266" rx="77" fill="#18181B" stroke="#27272A" stroke-width="4"/>
-    <rect x="170" y="170" width="172" height="172" rx="54" fill="none" stroke="#FAFAFA" stroke-width="27" stroke-linejoin="round"/>
-    <path d="M201,214 a15,15 0 1,0 30,0 a15,15 0 1,0 -30,0 Z" fill="#FAFAFA"/>
-    <path d="M205 306 L246 263 L272 289 L297 266 L307 283 L307 306 Z" fill="#FAFAFA" stroke="#FAFAFA" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
+  <g transform="translate(-128 -128) scale(1.5)">
+  <!-- Offset zinc sheet behind the print -->
+  <path d="M208 112 H304 C339.35 112 368 140.65 368 176 V272 C368 307.35 339.35 336 304 336 H208 C172.65 336 144 307.35 144 272 V176 C144 140.65 172.65 112 208 112 Z" fill="#27272A" stroke="#3F3F46" stroke-width="2"/>
+  <!-- Matte sand print -->
+  <path d="M184 148 H288 C323.35 148 352 176.65 352 212 V316 C352 351.35 323.35 380 288 380 H184 C148.65 380 120 351.35 120 316 V212 C120 176.65 148.65 148 184 148 Z" fill="#D2B38B"/>
+  <!-- Ivory sun -->
+  <path d="M260 206 C260 190.54 272.54 178 288 178 C303.46 178 316 190.54 316 206 C316 221.46 303.46 234 288 234 C272.54 234 260 221.46 260 206 Z" fill="#FAFAFA"/>
+  <!-- Charcoal ridge -->
+  <path d="M120 300 L186 236 C193.33 228.67 200.67 228.67 208 236 L248 276 C253.33 281.33 258.67 281.33 264 276 L296 244 C303.33 236.67 310.67 236.67 318 244 L352 278 V316 C352 351.35 323.35 380 288 380 H184 C148.65 380 120 351.35 120 316 Z" fill="#18181B"/>
   </g>
 </svg>

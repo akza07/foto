@@ -123,9 +123,9 @@ No custom font family; system default with Material3 defaults. Exact usages:
 ### 3.5 Launcher icon
 
 - Adaptive icon (`mipmap-anydpi`: `ic_launcher.xml` / `ic_launcher_round.xml`) built from three **vector** layers — `ic_launcher_background` (flat `#09090B`), `ic_launcher_foreground`, `ic_launcher_monochrome` — plus raster mipmaps per density for legacy launchers. Sources in `artwork/`: `foto-launcher.svg` (full squircle), `foto-launcher-round.svg` (full circle), `foto-launcher-foreground.svg` (layer), `foto-launcher-monochrome.svg` (themed layer). All four share one 512-unit geometry.
-- Flat, zinc/shadcn, no gradients: a near-black squircle (`#09090B`, `#3F3F46` hairline) holding a single rounded zinc card (`#18181B` fill, `#27272A` hairline, ~29% corner radius) with a white `#FAFAFA` photo glyph inside it — rounded frame, sun dot, rounded mountain peaks.
-- Foreground artwork stays within the 66dp safe zone of the 108dp layer, so no launcher mask clips the card; ~52% of the layer's width.
-- Monochrome (themed) icon: the same glyph alone (frame + sun + peaks), all-white, tinted by the system; the card is dropped for a cleaner silhouette at small sizes.
+- Flat, zinc/shadcn, no gradients: a near-black squircle (`#09090B`, `#3F3F46` hairline) holding an offset stack of two rounded prints — a zinc back sheet (`#27272A`, `#3F3F46` hairline) peeking at the top-right behind a matte-sand front print (`#D2B38B`, ~28% corner radius). The print carries an ivory `#FAFAFA` sun and a charcoal `#18181B` two-peak ridge whose bottom corners follow the print's own radius. Standalone full icons show the central 72dp of the 108dp adaptive layer (1.5× about centre), so the glyph sits balanced and centred rather than drifting off-axis.
+- Foreground artwork stays within the 66dp safe zone of the 108dp layer, so no launcher mask clips the stack.
+- Monochrome (themed) icon: a single white even-odd compound path — the rounded print with the sun and ridge cut out as negative space — tinted by the system so it stays legible at small sizes.
 
 ---
 
