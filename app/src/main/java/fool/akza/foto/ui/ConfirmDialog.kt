@@ -82,6 +82,10 @@ import fool.akza.foto.ui.theme.EmptySurface
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 
 /**
  * Blur radius of the dialog backdrop, matching the frosted app bar so both read
@@ -287,23 +291,36 @@ internal fun ConfirmDialog(
     val symbolTint = if (destructive) DeleteRed else Accent
 
     AnimatedDialog(onDismiss = onDismiss) {
+        val cardShape = RoundedCornerShape(24.dp)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
-            shape = RoundedCornerShape(24.dp),
+                .padding(horizontal = 32.dp)
+                .then(
+                    if (isMatteAppearance) {
+                        Modifier.neumoOverlay(cardShape, ThemeSurface)
+                    } else Modifier,
+                ),
+            shape = cardShape,
             color = ThemeSurface,
-            border = BorderStroke(1.dp, Border),
-            shadowElevation = 10.dp,
+            border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+            shadowElevation = if (isMatteAppearance) 0.dp else 10.dp,
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(CircleShape)
-                            .background(Well)
-                            .border(1.dp, WellBorder, CircleShape),
+                            .then(
+                                if (isMatteAppearance) {
+                                    Modifier.neumoWell(CircleShape)
+                                } else {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(Well)
+                                        .border(1.dp, WellBorder, CircleShape)
+                                },
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -333,11 +350,17 @@ internal fun ConfirmDialog(
 
                 if (badge != null) {
                     Spacer(Modifier.height(14.dp))
+                    val badgeShape = RoundedCornerShape(14.dp)
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        color = Well,
-                        border = BorderStroke(1.dp, WellBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isMatteAppearance) Modifier.neumoWell(badgeShape)
+                                else Modifier,
+                            ),
+                        shape = badgeShape,
+                        color = if (isMatteAppearance) Color.Transparent else Well,
+                        border = if (isMatteAppearance) null else BorderStroke(1.dp, WellBorder),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -413,17 +436,23 @@ internal fun DialogButton(
         else -> TextPrimary
     }
     val outline = BorderStroke(1.dp, Border)
+    val buttonShape = RoundedCornerShape(16.dp)
 
     Surface(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .then(
+                if (isMatteAppearance) {
+                    Modifier.neumoRaised(buttonShape, elevation = 4.dp, color = background)
+                } else Modifier,
+            )
+            .clip(buttonShape)
             .alpha(if (enabled) 1f else DisabledActionAlpha)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = buttonShape,
         color = background,
-        border = outline,
-        shadowElevation = 3.dp,
+        border = if (isMatteAppearance) null else outline,
+        shadowElevation = if (isMatteAppearance) 0.dp else 3.dp,
     ) {
         Box(
             modifier = Modifier

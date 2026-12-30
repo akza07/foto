@@ -119,6 +119,9 @@ import fool.akza.foto.ui.theme.EmptySurface
 import fool.akza.foto.ui.theme.Surface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -504,7 +507,11 @@ private fun WallpaperPreview(
     ) {
         val gap = 10.dp
         val hintHeight = 26.dp
-        val availableHeight = (maxHeight - hintHeight - gap).coerceAtLeast(120.dp)
+        val matte = isMatteAppearance
+        val availableHeight = (maxHeight - hintHeight - gap).coerceAtLeast(120.dp).let {
+            if (matte) minOf(it, 318.dp) else it
+        }
+        val previewShape = if (matte) RoundedCornerShape(34.dp) else PreviewShape
         val frameWidth: Dp
         val frameHeight: Dp
         if (frameAspect <= maxWidth / availableHeight) {
@@ -519,10 +526,30 @@ private fun WallpaperPreview(
             Box(
                 modifier = Modifier
                     .size(frameWidth, frameHeight)
-                    .clip(PreviewShape)
-                    .background(AmoledBlack)
-                    .border(1.dp, Border, PreviewShape),
+                    .then(
+                        if (matte) {
+                            Modifier
+                                .neumoRaised(previewShape, elevation = 4.dp, color = Surface)
+                                .clip(previewShape)
+                        } else {
+                            Modifier
+                                .clip(previewShape)
+                                .background(AmoledBlack)
+                                .border(1.dp, Border, previewShape)
+                        },
+                    ),
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (matte) {
+                                Modifier
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(25.dp))
+                            } else Modifier,
+                        ),
+                ) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
@@ -560,6 +587,7 @@ private fun WallpaperPreview(
                 ) {
                     drawWallpaperCrop(image, bitmap.width, bitmap.height, crop)
                     drawCropGuides()
+                }
                 }
             }
 
@@ -699,9 +727,18 @@ private fun DrawScope.drawCropGuides() {
 private fun HintPill() {
     Row(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(Surface)
-            .border(1.dp, Border, CircleShape)
+            .then(
+                if (isMatteAppearance) {
+                    Modifier
+                        .neumoRaised(CircleShape, elevation = 4.dp, color = Surface)
+                        .clip(CircleShape)
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Surface)
+                        .border(1.dp, Border, CircleShape)
+                },
+            )
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -737,12 +774,22 @@ private fun WallpaperControlPanel(
     onSet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val matte = isMatteAppearance
     Column(
         modifier = modifier
-            .shadow(8.dp, PanelShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
-            .clip(PanelShape)
-            .background(Surface)
-            .border(1.dp, Border, PanelShape)
+            .then(
+                if (matte) {
+                    Modifier
+                        .neumoRaised(PanelShape, elevation = 4.dp, color = Surface)
+                        .clip(PanelShape)
+                } else {
+                    Modifier
+                        .shadow(8.dp, PanelShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+                        .clip(PanelShape)
+                        .background(Surface)
+                        .border(1.dp, Border, PanelShape)
+                },
+            )
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -827,12 +874,22 @@ private fun TargetTabs(
     enabled: Boolean,
     onChange: (WallpaperTarget) -> Unit,
 ) {
+    val matte = isMatteAppearance
+    val segmentHeight = if (matte) 34.dp else 36.dp
+    val indicatorShape = if (matte) RoundedCornerShape(11.dp) else TabShape
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(TrackShape)
-            .background(Well)
-            .border(1.dp, WellBorder, TrackShape)
+            .then(
+                if (matte) {
+                    Modifier.neumoWell(TrackShape).clip(TrackShape)
+                } else {
+                    Modifier
+                        .clip(TrackShape)
+                        .background(Well)
+                        .border(1.dp, WellBorder, TrackShape)
+                },
+            )
             .padding(4.dp)
             .selectableGroup(),
     ) {
@@ -851,9 +908,18 @@ private fun TargetTabs(
             modifier = Modifier
                 .offset(x = indicatorX)
                 .width(segmentWidth)
-                .height(36.dp)
-                .clip(TabShape)
-                .background(SurfaceHi),
+                .height(segmentHeight)
+                .then(
+                    if (matte) {
+                        Modifier
+                            .neumoRaised(indicatorShape, elevation = 2.dp, color = SurfaceHi)
+                            .clip(indicatorShape)
+                    } else {
+                        Modifier
+                            .clip(indicatorShape)
+                            .background(SurfaceHi)
+                    },
+                ),
         )
 
         Row(
@@ -874,8 +940,8 @@ private fun TargetTabs(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
-                        .clip(TabShape)
+                        .height(segmentHeight)
+                        .clip(indicatorShape)
                         .selectable(
                             selected = selected,
                             enabled = enabled,
@@ -938,12 +1004,21 @@ private fun PanelOption(
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
-            .height(42.dp)
+            .height(if (isMatteAppearance) 44.dp else 42.dp)
             .pressScale(interaction)
-            .shadow(2.dp, OptionShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
-            .clip(OptionShape)
-            .background(SurfaceHi)
-            .border(1.dp, Border, OptionShape)
+            .then(
+                if (isMatteAppearance) {
+                    Modifier
+                        .neumoRaised(OptionShape, elevation = 2.dp, color = SurfaceHi)
+                        .clip(OptionShape)
+                } else {
+                    Modifier
+                        .shadow(2.dp, OptionShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+                        .clip(OptionShape)
+                        .background(SurfaceHi)
+                        .border(1.dp, Border, OptionShape)
+                },
+            )
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -989,12 +1064,19 @@ private fun SetWallpaperButton(
         label = "setContent",
     )
     val interaction = remember { MutableInteractionSource() }
+    val matte = isMatteAppearance
+    val btnShape = if (matte) RoundedCornerShape(16.dp) else OptionShape
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 46.dp)
+            .heightIn(min = if (matte) 48.dp else 46.dp)
             .pressScale(interaction)
-            .clip(OptionShape)
+            .then(
+                if (matte) {
+                    Modifier.neumoRaised(btnShape, elevation = 4.dp, color = container)
+                } else Modifier,
+            )
+            .clip(btnShape)
             .clickable(
                 enabled = enabled && !saving,
                 role = Role.Button,
@@ -1002,10 +1084,10 @@ private fun SetWallpaperButton(
                 indication = null,
                 interactionSource = interaction,
             ),
-        shape = OptionShape,
-        color = container,
-        border = BorderStroke(1.dp, if (enabled) AccentDeep else Border),
-        shadowElevation = if (enabled) 3.dp else 0.dp,
+        shape = btnShape,
+        color = if (matte) Color.Transparent else container,
+        border = if (matte) null else BorderStroke(1.dp, if (enabled) AccentDeep else Border),
+        shadowElevation = if (matte) 0.dp else if (enabled) 3.dp else 0.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

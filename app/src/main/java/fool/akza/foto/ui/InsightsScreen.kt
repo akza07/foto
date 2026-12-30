@@ -74,8 +74,10 @@ import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.NeumoIconWell
 import fool.akza.foto.ui.theme.Well
 import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
+import fool.akza.foto.ui.theme.isMatteAppearance
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
 
@@ -222,8 +224,8 @@ internal fun InsightsTile(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(TileShape)
             .neumoRaised(TileShape, elevation = 4.dp)
+            .clip(TileShape)
             .semantics { contentDescription = "$label, $caption" }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -232,10 +234,11 @@ internal fun InsightsTile(
             ),
     ) {
         // Heavily blurred backdrop: a hint of what you watch, never a readable
-        // preview. RenderEffect blur needs API 31+; older devices keep the plain
-        // matte surface instead.
+        // preview. Revision 2's matte tile is a clean raised surface with just
+        // the icon well and label (no photo backdrop); AMOLED keeps the hint.
+        // RenderEffect blur needs API 31+; older devices keep the plain surface.
         val preview = tile.preview
-        if (preview != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (!isMatteAppearance && preview != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Thumb(
                 item = preview,
                 modifier = Modifier
@@ -246,9 +249,9 @@ internal fun InsightsTile(
                         scaleY = 1.2f
                     },
             )
+            // Flat matte dim keeps the centered glyph and label readable — no gloss.
+            Box(modifier = Modifier.matchParentSize().background(AmoledBlack.copy(alpha = 0.35f)))
         }
-        // Flat matte dim keeps the centered glyph and label readable — no gloss.
-        Box(modifier = Modifier.matchParentSize().background(AmoledBlack.copy(alpha = 0.35f)))
         Column(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -283,12 +286,18 @@ private fun SummaryCard(entries: List<AttentionEntry>?) {
     val totalMs = entries?.sumOf { it.totalMs } ?: 0L
     val watches = entries?.sumOf { it.watches } ?: 0
     val items = entries?.size ?: 0
+    val matte = isMatteAppearance
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (matte) Modifier.neumoRaised(CardShape, elevation = 4.dp, color = ThemeSurface)
+                else Modifier,
+            ),
         shape = CardShape,
         color = ThemeSurface,
-        border = BorderStroke(1.dp, Border),
-        shadowElevation = 4.dp,
+        border = if (matte) null else BorderStroke(1.dp, Border),
+        shadowElevation = if (matte) 0.dp else 4.dp,
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Text(
@@ -328,11 +337,14 @@ private fun InsightRow(
 ) {
     val item = entry.item
     val fraction = (entry.totalMs.toFloat() / maxTotalMs).coerceIn(0.02f, 1f)
+    val matte = isMatteAppearance
+    val thumbShape = RoundedCornerShape(if (matte) 14.dp else 10.dp)
+    val thumbSize = if (matte) 48.dp else 52.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = if (matte) 14.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -341,15 +353,32 @@ private fun InsightRow(
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
-            modifier = Modifier.width(22.dp),
+            modifier = Modifier.width(if (matte) 16.dp else 22.dp),
         )
+        if (matte) Spacer(Modifier.width(12.dp))
         Box(
             modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(AmoledBlack),
+                .size(thumbSize)
+                .then(
+                    if (matte) {
+                        Modifier.neumoWell(thumbShape).clip(thumbShape)
+                    } else {
+                        Modifier.clip(thumbShape).background(AmoledBlack)
+                    },
+                ),
         ) {
-            Thumb(item = item, modifier = Modifier.fillMaxSize())
+            if (matte) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                ) {
+                    Thumb(item = item, modifier = Modifier.fillMaxSize())
+                }
+            } else {
+                Thumb(item = item, modifier = Modifier.fillMaxSize())
+            }
             if (item.isVideo) {
                 VideoBadge(
                     modifier = Modifier
@@ -370,18 +399,22 @@ private fun InsightRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(5.dp))
+            val barShape = RoundedCornerShape(50)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(Border),
+                    .height(if (matte) 6.dp else 3.dp)
+                    .then(
+                        if (matte) Modifier.neumoWell(barShape)
+                        else Modifier.clip(barShape).background(Border),
+                    ),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(fraction)
                         .fillMaxHeight()
-                        .background(TextPrimary.copy(alpha = 0.75f)),
+                        .clip(barShape)
+                        .background(if (matte) Accent else TextPrimary.copy(alpha = 0.75f)),
                 )
             }
             Spacer(Modifier.height(5.dp))
@@ -453,17 +486,28 @@ private fun ChoiceChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val matte = isMatteAppearance
+    val bg = if (selected) Accent else ThemeSurface
     Box(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) Accent else ThemeSurface)
-            .border(
-                width = 1.dp,
-                color = if (selected) AccentDeep else Border,
-                shape = CircleShape,
+            .height(34.dp)
+            .then(
+                if (matte) {
+                    Modifier.neumoRaised(CircleShape, elevation = 4.dp, color = bg)
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(bg)
+                        .border(
+                            width = 1.dp,
+                            color = if (selected) AccentDeep else Border,
+                            shape = CircleShape,
+                        )
+                },
             )
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,

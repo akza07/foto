@@ -113,7 +113,7 @@ fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun SettingsDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 16.dp),
+        modifier = Modifier.padding(horizontal = 16.dp),
         color = Border,
         thickness = 1.dp,
     )

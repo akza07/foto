@@ -37,6 +37,9 @@ import fool.akza.foto.ui.theme.WellBorder
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
+import fool.akza.foto.ui.theme.neumoWell
 
 /**
  * Simple single-choice dialog reused by the sort/grid/selection-placement and
@@ -54,14 +57,20 @@ internal fun <T> OptionPickerDialog(
     subtitleRes: ((T) -> Int)? = null,
 ) {
     AnimatedDialog(onDismiss = onDismiss) {
+        val cardShape = RoundedCornerShape(24.dp)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
-            shape = RoundedCornerShape(24.dp),
+                .padding(horizontal = 32.dp)
+                .then(
+                    if (isMatteAppearance) {
+                        Modifier.neumoOverlay(cardShape, ThemeSurface)
+                    } else Modifier,
+                ),
+            shape = cardShape,
             color = ThemeSurface,
-            border = BorderStroke(1.dp, Border),
-            shadowElevation = 10.dp,
+            border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+            shadowElevation = if (isMatteAppearance) 0.dp else 10.dp,
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
@@ -82,12 +91,19 @@ internal fun <T> OptionPickerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
-                            .clip(rowShape)
                             .then(
-                                if (selected) Modifier
-                                    .background(Well, rowShape)
-                                    .border(1.dp, WellBorder, rowShape)
-                                else Modifier,
+                                if (selected) {
+                                    if (isMatteAppearance) {
+                                        Modifier.neumoWell(rowShape).clip(rowShape)
+                                    } else {
+                                        Modifier
+                                            .clip(rowShape)
+                                            .background(Well, rowShape)
+                                            .border(1.dp, WellBorder, rowShape)
+                                    }
+                                } else {
+                                    Modifier.clip(rowShape)
+                                },
                             )
                             .clickable { onSelect(option) }
                             .padding(horizontal = 12.dp, vertical = 12.dp),

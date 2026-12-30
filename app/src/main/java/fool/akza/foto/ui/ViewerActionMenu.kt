@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,10 +44,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fool.akza.foto.R
+import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.AccentWell
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.DeleteRed
@@ -56,7 +59,10 @@ import fool.akza.foto.ui.theme.SurfaceHi
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.Well
 import fool.akza.foto.ui.theme.WellBorder
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
 import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextPrimary
 import kotlin.math.atan2
@@ -125,6 +131,8 @@ internal fun clampRadialCenter(press: Offset, containerSize: IntSize, density: D
 
 /** The action under [position] for a wheel centred at [center], or null to cancel.
  * [actions] sets the sectors; Delete stays at the top when it leads the list. */
+internal fun radialHubRadius(matte: Boolean): Dp = if (matte) 23.dp else HubRadius
+
 internal fun radialActionAt(
     position: Offset,
     center: Offset,
@@ -135,12 +143,13 @@ internal fun radialActionAt(
         ViewerAction.Share,
         ViewerAction.More,
     ),
+    hubRadius: Dp = HubRadius,
 ): ViewerAction? {
     if (actions.isEmpty()) return null
     val d = position - center
     val dist = d.getDistance()
     val outer = wheelOuterPx(density)
-    val cancel = with(density) { HubRadius.toPx() }
+    val cancel = with(density) { hubRadius.toPx() }
     if (dist < cancel || dist > outer) return null
     val deg = atan2(d.y.toDouble(), d.x.toDouble()) * 180.0 / Math.PI
     val norm = ((deg.toFloat() + 90f) % 360f + 360f) % 360f
@@ -169,14 +178,19 @@ internal fun ViewerActionWheel(
 ) {
     if (containerSize == IntSize.Zero || actions.isEmpty()) return
 
+    val matte = isMatteAppearance
     val p = progress.coerceIn(0f, 1.2f)
+    val hubRadiusDp = radialHubRadius(matte)
+    val iconSizeDp = if (matte) 22.dp else IconSize
+    val iconBackingDp = if (matte) 42.dp else IconSize + 10.dp
+    val iconRadiusFraction = if (matte) 0.7045f else IconRadiusFraction
+    val sectorColumnWidth = if (matte) 84.dp else SectorColumnWidth
     val outer = with(density) { (WheelRadius * p).toPx() }
-    val hub = with(density) { (HubRadius * p).toPx() }
+    val hub = with(density) { (hubRadiusDp * p).toPx() }
     val sector = 360f / actions.size
-    val iconRadius = outer * IconRadiusFraction
-    val iconBacking = IconSize + 10.dp
-    val iconHalf = with(density) { (iconBacking / 2).toPx() }
-    val columnHalf = with(density) { SectorColumnWidth.toPx() } / 2f
+    val iconRadius = outer * iconRadiusFraction
+    val iconHalf = with(density) { (iconBackingDp / 2).toPx() }
+    val columnHalf = with(density) { sectorColumnWidth.toPx() } / 2f
     val rim = with(density) { 1.dp.toPx() }
     val hoveredIndex = hovered?.let { actions.indexOf(it) } ?: -1
     val discColor = ThemeSurface
@@ -185,25 +199,36 @@ internal fun ViewerActionWheel(
     val hoverPlateColor = AccentWell
     val hubColor = Well
     val hubEdgeColor = WellBorder
+    val deleteHoverColor = if (matte) RedWell else deleteColor.copy(alpha = 0.32f)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .graphicsLayer { alpha = progress.coerceIn(0f, 1f) },
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            // Matte raised disc: flat surface fill with a soft dark offset
-            // shadow, a hairline edge and flat hover/interaction wedges. No
-            // radial gradient or specular rim.
-            drawCircle(
-                color = Color(0x66000000),
-                radius = outer + rim * 2f,
-                center = Offset(center.x + rim * 3f, center.y + rim * 6f),
+        if (matte) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationX = center.x - outer
+                        translationY = center.y - outer
+                    }
+                    .size(WheelRadius * 2 * p)
+                    .neumoOverlay(CircleShape, discColor),
             )
-            drawCircle(color = discColor, radius = outer, center = center)
-            drawCircle(color = edgeColor, radius = outer, center = center, style = Stroke(rim * 2f))
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            if (!matte) {
+                drawCircle(
+                    color = Color(0x66000000),
+                    radius = outer + rim * 2f,
+                    center = Offset(center.x + rim * 3f, center.y + rim * 6f),
+                )
+                drawCircle(color = discColor, radius = outer, center = center)
+            }
+            val ringRadius = if (matte) outer * 0.924f else outer
+            drawCircle(color = edgeColor, radius = ringRadius, center = center, style = Stroke(rim * 2f))
 
-            // Highlighted wedge (flat tinted plate on the matte disc).
             if (hoveredIndex >= 0) {
                 val start = -90f - sector / 2f + hoveredIndex * sector
                 val wedge = Path().apply {
@@ -218,35 +243,71 @@ internal fun ViewerActionWheel(
                 }
                 drawPath(
                     path = wedge,
-                    color = if (hovered == ViewerAction.Delete) {
-                        deleteColor.copy(alpha = 0.32f)
-                    } else {
-                        hoverPlateColor
-                    },
+                    color = if (hovered == ViewerAction.Delete) deleteHoverColor else hoverPlateColor,
                 )
             }
 
-            // Subtle sector dividers.
-            for (i in actions.indices) {
-                val a = Math.toRadians((-90.0 - sector / 2.0 + i * sector).toDouble())
-                drawLine(
-                    color = edgeColor,
-                    start = Offset(
-                        center.x + (cos(a) * hub).toFloat(),
-                        center.y + (sin(a) * hub).toFloat(),
-                    ),
-                    end = Offset(
-                        center.x + (cos(a) * outer).toFloat(),
-                        center.y + (sin(a) * outer).toFloat(),
-                    ),
-                    strokeWidth = rim,
+            if (!matte) {
+                for (i in actions.indices) {
+                    val a = Math.toRadians((-90.0 - sector / 2.0 + i * sector).toDouble())
+                    drawLine(
+                        color = edgeColor,
+                        start = Offset(
+                            center.x + (cos(a) * hub).toFloat(),
+                            center.y + (sin(a) * hub).toFloat(),
+                        ),
+                        end = Offset(
+                            center.x + (cos(a) * outer).toFloat(),
+                            center.y + (sin(a) * outer).toFloat(),
+                        ),
+                        strokeWidth = rim,
+                    )
+                }
+                drawCircle(color = hubColor, radius = hub, center = center)
+                drawCircle(color = Color(0xFF111216), radius = hub, center = center, style = Stroke(rim * 2f))
+                drawCircle(color = edgeColor, radius = hub - rim, center = center, style = Stroke(rim))
+            } else {
+                // Matte wheel: four short ticks around the recessed hub instead
+                // of full spokes, as drawn in the revision-2 design.
+                val tickInner = hub + 6.dp.toPx() * p
+                val tickOuter = hub + 38.dp.toPx() * p
+                for (i in actions.indices) {
+                    val a = Math.toRadians((-90.0 - sector / 2.0 + i * sector).toDouble())
+                    drawLine(
+                        color = edgeColor,
+                        start = Offset(
+                            center.x + (cos(a) * tickInner).toFloat(),
+                            center.y + (sin(a) * tickInner).toFloat(),
+                        ),
+                        end = Offset(
+                            center.x + (cos(a) * tickOuter).toFloat(),
+                            center.y + (sin(a) * tickOuter).toFloat(),
+                        ),
+                        strokeWidth = rim,
+                    )
+                }
+            }
+        }
+
+        if (matte) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationX = center.x - hub
+                        translationY = center.y - hub
+                    }
+                    .size(hubRadiusDp * p * 2)
+                    .neumoWell(CircleShape)
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = null,
+                    tint = TextMuted,
+                    modifier = Modifier.size(20.dp * p),
                 )
             }
-
-            // Recessed hub.
-            drawCircle(color = hubColor, radius = hub, center = center)
-            drawCircle(color = Color(0xFF111216), radius = hub, center = center, style = Stroke(rim * 2f))
-            drawCircle(color = edgeColor, radius = hub - rim, center = center, style = Stroke(rim))
         }
 
         // Raised action wells + labels.
@@ -273,17 +334,27 @@ internal fun ViewerActionWheel(
                         translationX = ix - columnHalf
                         translationY = iy - iconHalf
                     }
-                    .width(SectorColumnWidth),
+                    .width(sectorColumnWidth),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(iconBacking)
-                        .clip(CircleShape)
+                        .size(iconBackingDp)
                         .then(
-                            if (selected && delete) Modifier.background(DeleteRed, CircleShape)
-                            else Modifier.neumoRaised(CircleShape, elevation = 2.dp, color = backingColor),
+                            if (matte) {
+                                Modifier
+                                    .neumoRaised(CircleShape, elevation = 4.dp, color = backingColor)
+                                    .clip(CircleShape)
+                            } else if (selected && delete) {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(DeleteRed, CircleShape)
+                            } else {
+                                Modifier
+                                    .neumoRaised(CircleShape, elevation = 2.dp, color = backingColor)
+                                    .clip(CircleShape)
+                            },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -291,7 +362,7 @@ internal fun ViewerActionWheel(
                         imageVector = action.icon(),
                         contentDescription = null,
                         tint = glyphTint,
-                        modifier = Modifier.size(IconSize),
+                        modifier = Modifier.size(iconSizeDp),
                     )
                 }
                 Text(
@@ -303,18 +374,20 @@ internal fun ViewerActionWheel(
             }
         }
 
-        // Centre X (cancel) on the recessed hub.
-        Icon(
-            imageVector = Icons.Outlined.Close,
-            contentDescription = null,
-            tint = TextMuted,
-            modifier = Modifier
-                .graphicsLayer {
-                    translationX = center.x - hub * 0.42f
-                    translationY = center.y - hub * 0.42f
-                }
-                .size(with(density) { (hub * 0.84f).toDp() }),
-        )
+        if (!matte) {
+            // Centre X (cancel) on the recessed hub.
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = null,
+                tint = TextMuted,
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationX = center.x - hub * 0.42f
+                        translationY = center.y - hub * 0.42f
+                    }
+                    .size(with(density) { (hub * 0.84f).toDp() }),
+            )
+        }
 
         // "Release to …" hint — raised matte pill.
         hovered?.let { action ->
@@ -329,19 +402,47 @@ internal fun ViewerActionWheel(
                     .width(240.dp),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (deleting) DeleteRed else ThemeSurface,
-                    border = BorderStroke(1.dp, if (deleting) DeleteRed else Border),
-                    shadowElevation = 8.dp,
-                ) {
-                    Text(
-                        text = label,
-                        color = if (deleting) OnAccent else TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
-                    )
+                if (matte) {
+                    val hintShape = RoundedCornerShape(21.dp)
+                    Surface(
+                        shape = hintShape,
+                        color = Color.Transparent,
+                        modifier = Modifier.neumoRaised(hintShape, elevation = 4.dp, color = ThemeSurface),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (deleting) DeleteRed else Accent),
+                            )
+                            Text(
+                                text = label,
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (deleting) DeleteRed else ThemeSurface,
+                        border = BorderStroke(1.dp, if (deleting) DeleteRed else Border),
+                        shadowElevation = 8.dp,
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (deleting) OnAccent else TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                        )
+                    }
                 }
             }
         }

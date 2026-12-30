@@ -29,11 +29,13 @@ storage, similarity, trash or metadata logic.
   these tokens instead of raw `Color(...)` constants, so adding a token or a new
   palette updates the whole app.
 - **`Neumo.kt`** — appearance-aware surface primitives:
-  `Modifier.neumoRaised`, `Modifier.neumoWell`, `NeumoIconButton`,
-  `NeumoIconWell`, `NeumoToggle`. In `MATTE` they draw the revision-2
-  raised/recessed treatment; in `AMOLED` they render flat pure-black/zinc
-  surfaces with the classic white/black controls. Screens call the same
-  primitives in both appearances.
+  `Modifier.neumoRaised`, `Modifier.neumoOverlay`, `Modifier.neumoWell`,
+  `NeumoIconButton`, `NeumoIconWell`, `NeumoToggle`. In `MATTE` they draw the
+  revision-2 treatment with dual soft shadows (dark down-right plus light
+  up-left) for raised controls and cards, larger 18/36 + −8/20 shadows for
+  overlays, and dual inner shadows for recessed wells and tiles. In `AMOLED`
+  they render flat pure-black/zinc surfaces with the classic white/black
+  controls. Screens call the same primitives in both appearances.
 - **`FrostedAppBar.kt`** — matches the appearance too: frosted blur + gradient
   scrim for AMOLED, opaque raised slab with rounded bottom corners for Matte.
 

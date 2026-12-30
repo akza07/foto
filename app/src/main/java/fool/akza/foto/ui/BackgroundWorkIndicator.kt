@@ -54,6 +54,7 @@ import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.isMatteAppearance
 import kotlinx.coroutines.delay
 
 private val LineShape = RoundedCornerShape(50)
@@ -190,6 +191,7 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
     } else {
         stringResource(R.string.work_pass_description, stringResource(labelRes), pass.done, pass.total)
     }
+    val horizontalPadding = if (isMatteAppearance) 16.dp else RowHorizontalPadding
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -198,7 +200,7 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = RowHorizontalPadding, vertical = RowVerticalPadding),
+                .padding(horizontal = horizontalPadding, vertical = RowVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Cross-fades only when the reported pass changes; the count is
@@ -285,10 +287,11 @@ private fun StatusLine(pass: WorkPass, extra: Int, finished: Boolean) {
 @Composable
 private fun ProgressLine(fraction: Float, passLabel: Int) {
     val shown = rememberChasedFraction(key = passLabel, target = fraction)
+    val horizontalPadding = if (isMatteAppearance) 16.dp else RowHorizontalPadding
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = RowHorizontalPadding)
+            .padding(horizontal = horizontalPadding)
             .height(ProgressLineHeight)
             .clip(LineShape)
             .background(Well),

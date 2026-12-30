@@ -96,12 +96,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
@@ -119,6 +121,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -174,6 +177,7 @@ import fool.akza.foto.ui.theme.SurfaceHi
 import fool.akza.foto.ui.theme.isMatteAppearance
 import fool.akza.foto.ui.theme.Well
 import fool.akza.foto.ui.theme.WellBorder
+import fool.akza.foto.ui.theme.neumoOverlay
 import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.neumoWell
 import fool.akza.foto.ui.theme.Border
@@ -208,6 +212,7 @@ private val TileWellPadding = 4.dp
 private fun tileWellInset(): androidx.compose.ui.unit.Dp =
     if (isMatteAppearance) TileWellPadding else 0.dp
 private val GridSpacing = 11.dp
+private val GridVerticalSpacing = 8.dp
 
 /** A viewer item removed by a pending delete, with its index for a slide-back Undo. */
 private data class ViewerUndo(val item: MediaItem, val index: Int)
@@ -2129,9 +2134,16 @@ private fun RootTabsHeader(
                     .offset(x = indicatorOffset)
                     .width(segmentWidth)
                     .height(28.dp)
-                    .clip(tabShape)
-                    .shadow(2.dp, tabShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
-                    .background(SurfaceHi, tabShape),
+                    .then(
+                        if (isMatteAppearance) {
+                            Modifier.neumoRaised(tabShape, elevation = 2.dp, color = SurfaceHi)
+                        } else {
+                            Modifier
+                                .clip(tabShape)
+                                .shadow(2.dp, tabShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+                                .background(SurfaceHi, tabShape)
+                        },
+                    ),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 RootTab.entries.forEach { entry ->
@@ -2170,6 +2182,7 @@ private fun RootTabsHeader(
                 gridSize = gridSize,
                 onSortOrderChange = onSortOrderChange,
                 onGridSizeChange = onGridSizeChange,
+                menuOffsetX = if (isMatteAppearance) 93.dp else 0.dp,
             )
             NeumoIconButton(
                 icon = Icons.Outlined.Search,
@@ -2196,9 +2209,12 @@ private fun FilterMenuButton(
     gridSize: GridSize,
     onSortOrderChange: (MediaSort) -> Unit,
     onGridSizeChange: (GridSize) -> Unit,
+    menuOffsetX: Dp = 0.dp,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    val matte = isMatteAppearance
     val menuShape = RoundedCornerShape(22.dp)
+    val itemShape = RoundedCornerShape(14.dp)
     Box {
         NeumoIconButton(
             icon = Icons.Outlined.FilterList,
@@ -2210,17 +2226,28 @@ private fun FilterMenuButton(
         DropdownMenu(
             expanded = showMenu,
             onDismissRequest = { showMenu = false },
+            offset = DpOffset(if (matte) menuOffsetX else 0.dp, 0.dp),
+            modifier = if (matte) {
+                Modifier.width(252.dp).neumoOverlay(menuShape, SurfaceColor)
+            } else Modifier,
             shape = menuShape,
-            containerColor = SurfaceColor,
+            containerColor = if (matte) Color.Transparent else SurfaceColor,
             tonalElevation = 0.dp,
-            shadowElevation = 10.dp,
-            border = BorderStroke(1.dp, Border),
+            shadowElevation = if (matte) 0.dp else 10.dp,
+            border = if (matte) null else BorderStroke(1.dp, Border),
         ) {
             MenuSectionLabel(stringResource(R.string.display_sort_title))
             MediaSort.entries.forEach { sort ->
                 val selected = sort == sortOrder
                 DropdownMenuItem(
-                    modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)),
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp)
+                        .then(
+                            if (matte && selected) Modifier.neumoWell(itemShape)
+                            else Modifier,
+                        )
+                        .then(if (matte) Modifier.height(40.dp) else Modifier)
+                        .clip(itemShape),
                     text = {
                         Text(
                             text = stringResource(sort.labelRes),
@@ -2238,8 +2265,12 @@ private fun FilterMenuButton(
                             Box(
                                 modifier = Modifier
                                     .size(24.dp)
+                                    .then(
+                                        if (matte) Modifier.neumoRaised(CircleShape, elevation = 2.dp, color = Accent)
+                                        else Modifier,
+                                    )
                                     .clip(CircleShape)
-                                    .background(Accent),
+                                    .then(if (matte) Modifier else Modifier.background(Accent)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -2261,7 +2292,14 @@ private fun FilterMenuButton(
             GridSize.entries.forEach { size ->
                 val selected = size == gridSize
                 DropdownMenuItem(
-                    modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(14.dp)),
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp)
+                        .then(
+                            if (matte && selected) Modifier.neumoWell(itemShape)
+                            else Modifier,
+                        )
+                        .then(if (matte) Modifier.height(40.dp) else Modifier)
+                        .clip(itemShape),
                     text = {
                         Text(
                             text = stringResource(size.labelRes),
@@ -2279,8 +2317,12 @@ private fun FilterMenuButton(
                             Box(
                                 modifier = Modifier
                                     .size(24.dp)
+                                    .then(
+                                        if (matte) Modifier.neumoRaised(CircleShape, elevation = 2.dp, color = Accent)
+                                        else Modifier,
+                                    )
                                     .clip(CircleShape)
-                                    .background(Accent),
+                                    .then(if (matte) Modifier else Modifier.background(Accent)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -2301,7 +2343,7 @@ private fun FilterMenuButton(
 @Composable
 private fun MenuSectionLabel(text: String) {
     Text(
-        text = text,
+        text = text.uppercase(),
         color = TextMuted,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
@@ -2429,7 +2471,7 @@ private fun TimelineGrid(
             },
         ),
         horizontalArrangement = Arrangement.spacedBy(GridSpacing),
-        verticalArrangement = Arrangement.spacedBy(GridSpacing),
+        verticalArrangement = Arrangement.spacedBy(GridVerticalSpacing),
     ) {
         itemsIndexed(
             items = entries,
@@ -2446,7 +2488,7 @@ private fun TimelineGrid(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, top = 16.dp, bottom = 4.dp),
+                        .padding(start = if (isMatteAppearance) 0.dp else 4.dp, top = 16.dp, bottom = 4.dp),
                 )
                 is TimelineEntry.Day -> Text(
                     text = entry.label,
@@ -2455,7 +2497,7 @@ private fun TimelineGrid(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                        .padding(start = if (isMatteAppearance) 0.dp else 4.dp, top = 8.dp, bottom = 2.dp),
                 )
                 is TimelineEntry.Media -> ImageTile(
                     item = entry.item,
@@ -2634,6 +2676,7 @@ private fun MainGalleryGrid(
     // scrolls underneath the frosted bar (same treatment as the album view).
     FrostedHeaderScaffold(
         enabled = frostEnabled,
+        background = AmoledBlack,
         header = {
             // Background work (previews, metadata, similarity) extends the bar
             // with slim loader rows instead of floating over the grid.
@@ -2645,7 +2688,7 @@ private fun MainGalleryGrid(
                         .fillMaxWidth()
                         .statusBarsPadding()
                         .height(AppBarHeight)
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = if (isMatteAppearance) 16.dp else 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // Cross-fades between browse and selection modes. The weight is
@@ -2795,7 +2838,7 @@ private fun MainGalleryGrid(
                         },
                     ),
                     horizontalArrangement = Arrangement.spacedBy(GridSpacing),
-                    verticalArrangement = Arrangement.spacedBy(GridSpacing),
+                    verticalArrangement = Arrangement.spacedBy(GridVerticalSpacing),
                 ) {
                     insights?.takeIf { !selection.active }?.let { tile ->
                         item(key = "insights") {
@@ -3052,7 +3095,7 @@ private fun AlbumGrid(
                         },
                     ),
                     horizontalArrangement = Arrangement.spacedBy(GridSpacing),
-                    verticalArrangement = Arrangement.spacedBy(GridSpacing),
+                    verticalArrangement = Arrangement.spacedBy(GridVerticalSpacing),
                 ) {
                     items(childDirectories, key = { "directory:${it.folder.bucketId}" }) { child ->
                         val selected = selection.selectedDirectories.any {
@@ -3131,12 +3174,23 @@ private fun AlbumGrid(
             }
 
             // Revision 2 matte header slab: opaque raised surface with rounded
-            // bottom corners and a soft dark shadow; no blur or gradient scrim.
+            // bottom corners and dual soft shadows; no blur or gradient scrim.
             val slabShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
+            val slabModifier = if (isMatteAppearance) {
+                Modifier
+                    .dropShadow(slabShape) {
+                        radius = 22.dp.toPx()
+                        offset = Offset(0f, 12.dp.toPx())
+                        color = Color(0xFF0C0D0F)
+                    }
+                    .dropShadow(slabShape) {
+                        radius = 0f
+                        offset = Offset(0f, 1.dp.toPx())
+                        color = Color(0xFF2A2C33)
+                    }
+                    .background(SurfaceColor, slabShape)
+            } else {
+                Modifier
                     .shadow(
                         elevation = 10.dp,
                         shape = slabShape,
@@ -3146,6 +3200,12 @@ private fun AlbumGrid(
                     )
                     .background(SurfaceColor, slabShape)
                     .border(1.dp, Border.copy(alpha = 0.55f), slabShape)
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .then(slabModifier)
                     .graphicsLayer {
                         alpha = headerAlpha
                         translationY = headerOffsetY
@@ -3379,8 +3439,8 @@ private fun FolderStack(previews: List<MediaItem>, modifier: Modifier = Modifier
                         translationX = 8.dp.toPx()
                         translationY = 8.dp.toPx()
                     }
-                    .clip(TileShape)
-                    .neumoRaised(TileShape, elevation = 2.dp, color = SurfaceHi),
+                    .neumoRaised(TileShape, elevation = 2.dp, color = SurfaceHi)
+                    .clip(TileShape),
             )
             Box(
                 modifier = Modifier
@@ -3389,8 +3449,8 @@ private fun FolderStack(previews: List<MediaItem>, modifier: Modifier = Modifier
                         translationX = 4.dp.toPx()
                         translationY = 4.dp.toPx()
                     }
-                    .clip(TileShape)
-                    .neumoRaised(TileShape, elevation = 3.dp, color = SurfaceColor),
+                    .neumoRaised(TileShape, elevation = 3.dp, color = SurfaceColor)
+                    .clip(TileShape),
             )
             StackLayer(
                 item = previews.firstOrNull(),

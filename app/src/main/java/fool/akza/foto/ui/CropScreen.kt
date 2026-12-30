@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,6 +74,9 @@ import fool.akza.foto.ui.theme.DeleteRed
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -178,16 +182,39 @@ internal fun CropScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(
+                        horizontal = if (isMatteAppearance) 16.dp else 20.dp,
+                        vertical = 8.dp,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    bitmap != null -> CropCanvas(
-                        bitmap = bitmap,
-                        crop = crop,
-                        aspect = aspect,
-                        onCropChange = { cropState.value = it },
-                    )
+                    bitmap != null -> if (isMatteAppearance) {
+                        val canvasShape = RoundedCornerShape(24.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(361f / 420f)
+                                .neumoWell(canvasShape)
+                                .clip(canvasShape)
+                                .padding(12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CropCanvas(
+                                bitmap = bitmap,
+                                crop = crop,
+                                aspect = aspect,
+                                onCropChange = { cropState.value = it },
+                            )
+                        }
+                    } else {
+                        CropCanvas(
+                            bitmap = bitmap,
+                            crop = crop,
+                            aspect = aspect,
+                            onCropChange = { cropState.value = it },
+                        )
+                    }
                     loadFailed -> Text(
                         text = stringResource(R.string.crop_load_failed),
                         color = TextMuted,
@@ -432,22 +459,39 @@ private fun CropControls(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(
-                modifier = Modifier
+            val cancelShape = CropSheetShape
+            val cancelModifier = if (isMatteAppearance) {
+                Modifier
                     .weight(1f)
                     .height(48.dp)
-                    .clip(CropSheetShape)
+                    .neumoRaised(cancelShape, elevation = 4.dp, color = ThemeSurface)
+                    .clip(cancelShape)
                     .clickable(
                         enabled = enabled,
                         role = Role.Button,
                         onClick = onCancel,
                         indication = null,
                         interactionSource = null,
-                    ),
-                shape = CropSheetShape,
-                color = ThemeSurface,
-                border = BorderStroke(1.dp, Border),
-                shadowElevation = 3.dp,
+                    )
+            } else {
+                Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(cancelShape)
+                    .clickable(
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onCancel,
+                        indication = null,
+                        interactionSource = null,
+                    )
+            }
+            Surface(
+                modifier = cancelModifier,
+                shape = cancelShape,
+                color = if (isMatteAppearance) Color.Transparent else ThemeSurface,
+                border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                shadowElevation = if (isMatteAppearance) 0.dp else 3.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
@@ -458,22 +502,39 @@ private fun CropControls(
                     )
                 }
             }
-            Surface(
-                modifier = Modifier
+            val saveBackground = if (enabled) Accent else ThemeSurface
+            val saveModifier = if (isMatteAppearance) {
+                Modifier
                     .weight(1f)
                     .height(48.dp)
-                    .clip(CropSheetShape)
+                    .neumoRaised(cancelShape, elevation = 4.dp, color = saveBackground)
+                    .clip(cancelShape)
                     .clickable(
                         enabled = enabled && !saving,
                         role = Role.Button,
                         onClick = onSave,
                         indication = null,
                         interactionSource = null,
-                    ),
-                shape = CropSheetShape,
-                color = if (enabled) Accent else ThemeSurface,
-                border = BorderStroke(1.dp, if (enabled) AccentDeep else Border),
-                shadowElevation = 3.dp,
+                    )
+            } else {
+                Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(cancelShape)
+                    .clickable(
+                        enabled = enabled && !saving,
+                        role = Role.Button,
+                        onClick = onSave,
+                        indication = null,
+                        interactionSource = null,
+                    )
+            }
+            Surface(
+                modifier = saveModifier,
+                shape = cancelShape,
+                color = if (isMatteAppearance) Color.Transparent else saveBackground,
+                border = if (isMatteAppearance) null else BorderStroke(1.dp, if (enabled) AccentDeep else Border),
+                shadowElevation = if (isMatteAppearance) 0.dp else 3.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
@@ -501,8 +562,10 @@ internal fun SelectChip(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier
+    val chipBackground = if (selected) Accent else ThemeSurface
+    val chipModifier = if (isMatteAppearance) {
+        Modifier
+            .neumoRaised(CircleShape, elevation = 4.dp, color = chipBackground)
             .clip(CircleShape)
             .clickable(
                 enabled = enabled,
@@ -510,11 +573,24 @@ internal fun SelectChip(
                 onClick = onClick,
                 indication = null,
                 interactionSource = null,
-            ),
+            )
+    } else {
+        Modifier
+            .clip(CircleShape)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+                indication = null,
+                interactionSource = null,
+            )
+    }
+    Surface(
+        modifier = chipModifier,
         shape = CircleShape,
-        color = if (selected) Accent else ThemeSurface,
-        border = BorderStroke(1.dp, if (selected) AccentDeep else Border),
-        shadowElevation = if (selected) 2.dp else 3.dp,
+        color = if (isMatteAppearance) Color.Transparent else chipBackground,
+        border = if (isMatteAppearance) null else BorderStroke(1.dp, if (selected) AccentDeep else Border),
+        shadowElevation = if (isMatteAppearance) 0.dp else if (selected) 2.dp else 3.dp,
     ) {
         Text(
             text = label,

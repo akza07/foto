@@ -13,10 +13,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.draw.innerShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -25,14 +27,25 @@ import fool.akza.foto.data.Appearance
 /**
  * Appearance-aware surface primitives.
  *
- * In [Appearance.MATTE] these draw the revision-2 neumorphic treatment (soft
- * dark shadow, matte fill, hairline edge for raised layers; darker recessed
- * well for inset layers). In [Appearance.AMOLED] the same call sites render
+ * In [Appearance.MATTE] these draw the revision-2 neumorphic treatment: raised
+ * surfaces carry two soft drop shadows (dark down-right, light up-left), and
+ * recessed wells carry two soft inner shadows, exactly as the OpenPencil
+ * design system specifies. In [Appearance.AMOLED] the same call sites render
  * flat pure-black/zinc surfaces with a hairline, so screens do not branch on
  * appearance themselves. Callers only choose semantic roles and elevation.
  */
 
-/** Raised extruded surface — shadowed in Matte, flat bordered in AMOLED. */
+// Rev 2 shadow tokens, straight from the design system board.
+private val MatteDarkTiny = Color(0xFF0C0C0E)
+private val MatteLightTiny = Color(0xFF282A32)
+private val MatteDarkSmall = Color(0xFF0B0B0D)
+private val MatteLightSmall = Color(0xFF292B33)
+private val MatteDarkLarge = Color(0xFF08080A)
+private val MatteLightLarge = Color(0xFF2B2D36)
+private val MatteInsetDark = Color(0xFF0C0C0E)
+private val MatteInsetLight = Color(0xFF272930)
+
+/** Raised extruded surface — dual soft shadows in Matte, flat bordered in AMOLED. */
 @Composable
 fun Modifier.neumoRaised(
     shape: Shape,
@@ -43,25 +56,82 @@ fun Modifier.neumoRaised(
     val palette = LocalFotoColors.current
     val bg = color ?: palette.surface
     val edge = borderColor ?: palette.border
-    return if (isMatteAppearance) {
-        this
-            .shadow(elevation, shape, clip = false, ambientColor = palette.shadowDark, spotColor = palette.shadowDark)
-            .background(bg, shape)
-            .border(1.dp, edge, shape)
-    } else {
-        this
+    if (!isMatteAppearance) {
+        return this
             .background(bg, shape)
             .border(1.dp, edge, shape)
     }
+    // Design system: small controls/tiles use 5/12 + -4/10; badges and tiny
+    // chips use 2/5 + -2/4. Larger overlay cards use [neumoOverlay].
+    val tiny = elevation <= 2.dp
+    val dark = if (tiny) MatteDarkTiny else MatteDarkSmall
+    val light = if (tiny) MatteLightTiny else MatteLightSmall
+    val darkOffset = if (tiny) 2.dp else 5.dp
+    val lightOffset = if (tiny) 2.dp else 4.dp
+    val darkRadius = if (tiny) 5.dp else 12.dp
+    val lightRadius = if (tiny) 4.dp else 10.dp
+    return this
+        .dropShadow(shape) {
+            radius = darkRadius.toPx()
+            offset = Offset(darkOffset.toPx(), darkOffset.toPx())
+            this.color = dark
+        }
+        .dropShadow(shape) {
+            radius = lightRadius.toPx()
+            offset = Offset(-lightOffset.toPx(), -lightOffset.toPx())
+            this.color = light
+        }
+        .background(bg, shape)
 }
 
-/** Recessed surface — darker matte well in Matte, flat zinc well in AMOLED. */
+/**
+ * Large overlay surface (dialogs, popovers, sheets, toasts, the radial wheel):
+ * 18/36 dark + -8/20 light dual shadows on the matte surface. In AMOLED this
+ * is a no-op so callers keep their flat border/elevation treatment.
+ */
 @Composable
-fun Modifier.neumoWell(shape: Shape): Modifier {
+fun Modifier.neumoOverlay(
+    shape: Shape,
+    color: Color? = null,
+): Modifier {
+    if (!isMatteAppearance) return this
     val palette = LocalFotoColors.current
+    val bg = color ?: palette.surface
     return this
-        .background(palette.well, shape)
-        .border(1.dp, palette.wellBorder, shape)
+        .dropShadow(shape) {
+            radius = 36.dp.toPx()
+            offset = Offset(18.dp.toPx(), 18.dp.toPx())
+            this.color = MatteDarkLarge
+        }
+        .dropShadow(shape) {
+            radius = 20.dp.toPx()
+            offset = Offset(-8.dp.toPx(), -8.dp.toPx())
+            this.color = MatteLightLarge
+        }
+        .background(bg, shape)
+}
+
+/** Recessed surface — dual inner shadows in Matte, flat zinc well in AMOLED. */
+@Composable
+fun Modifier.neumoWell(shape: Shape, color: Color? = null): Modifier {
+    val palette = LocalFotoColors.current
+    if (!isMatteAppearance) {
+        return this
+            .background(color ?: palette.well, shape)
+            .border(1.dp, palette.wellBorder, shape)
+    }
+    return this
+        .innerShadow(shape) {
+            radius = 7.dp.toPx()
+            offset = Offset(3.dp.toPx(), 3.dp.toPx())
+            this.color = MatteInsetDark
+        }
+        .innerShadow(shape) {
+            radius = 6.dp.toPx()
+            offset = Offset(-2.dp.toPx(), -2.dp.toPx())
+            this.color = MatteInsetLight
+        }
+        .background(color ?: palette.well, shape)
 }
 
 /** Round header/action icon button: raised circle in Matte, plain icon in AMOLED. */
@@ -81,17 +151,19 @@ fun NeumoIconButton(
     val palette = LocalFotoColors.current
     val matte = isMatteAppearance
     val glyphTint = tint ?: palette.textPrimary
-    val base = modifier
-        .size(size)
-        .clip(CircleShape)
-    val styled = if (matte) {
-        base.then(
-            if (inset) Modifier.neumoWell(CircleShape)
-            else Modifier.neumoRaised(CircleShape, 3.dp, background ?: palette.surface),
-        )
+    val sized = modifier.size(size)
+    val shaped = if (matte) {
+        if (inset) {
+            sized.neumoWell(CircleShape)
+        } else {
+            sized.neumoRaised(CircleShape, 3.dp, background ?: palette.surface)
+        }
     } else {
-        base
-    }.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        sized
+    }
+    val styled = shaped
+        .clip(CircleShape)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     Box(modifier = styled, contentAlignment = Alignment.Center) {
         Icon(
             imageVector = icon,
@@ -115,16 +187,15 @@ fun NeumoIconWell(
     val palette = LocalFotoColors.current
     if (isMatteAppearance) {
         val bg = background ?: palette.well
-        Box(
-            modifier = modifier
-                .size(size)
-                .clip(CircleShape)
-                .then(
-                    if (bg == palette.well) Modifier.neumoWell(CircleShape)
-                    else Modifier.background(bg, CircleShape).border(1.dp, palette.wellBorder, CircleShape),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
+        val sized = modifier.size(size)
+        val styled = if (bg == palette.well) {
+            sized.neumoWell(CircleShape)
+        } else {
+            sized
+                .background(bg, CircleShape)
+                .border(1.dp, palette.wellBorder, CircleShape)
+        }.clip(CircleShape)
+        Box(modifier = styled, contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
@@ -144,52 +215,54 @@ fun NeumoIconWell(
     }
 }
 
-/** Appearance-aware switch: white/black flat switch for AMOLED, accented inset switch for Matte. */
+/** Appearance-aware switch: white/black flat switch for AMOLED, inset sand switch for Matte. */
 @Composable
 fun NeumoToggle(checked: Boolean, modifier: Modifier = Modifier) {
     val palette = LocalFotoColors.current
     val matte = isMatteAppearance
     val trackShape = RoundedCornerShape(13.dp)
-    val trackColor = when {
-        matte && checked -> palette.accent
-        matte -> palette.well
-        checked -> palette.textPrimary
-        else -> palette.border
+    if (matte) {
+        // Rev 2: both track states are recessed wells; ON paints the well sand.
+        val trackColor = if (checked) palette.accent else palette.well
+        val knobColor = if (checked) Color(0xFF2A241D) else Color(0xFF34363F)
+        val track = modifier
+            .size(46.dp, 26.dp)
+            .neumoWell(trackShape, trackColor)
+            .clip(trackShape)
+            .padding(3.dp)
+        Box(
+            modifier = track,
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            val knob = Modifier
+                .size(20.dp)
+                .then(
+                    if (checked) {
+                        Modifier.background(knobColor, CircleShape)
+                    } else {
+                        Modifier
+                            .neumoRaised(CircleShape, elevation = 2.dp, color = knobColor)
+                            .clip(CircleShape)
+                    },
+                )
+            Box(modifier = knob)
+        }
+        return
     }
-    val trackBorder = when {
-        matte && checked -> palette.accentDeep
-        matte -> palette.wellBorder
-        else -> palette.border
-    }
-    val knobColor = when {
-        matte && checked -> palette.onAccent
-        matte -> Color(0xFF34363F)
-        checked -> palette.background
-        else -> palette.textMuted
-    }
+    val trackColor = if (checked) palette.textPrimary else palette.border
+    val knobColor = if (checked) palette.background else palette.textMuted
     val track = modifier
         .size(46.dp, 26.dp)
         .clip(trackShape)
         .background(trackColor, trackShape)
-        .border(1.dp, trackBorder, trackShape)
+        .border(1.dp, palette.border, trackShape)
         .padding(3.dp)
     Box(modifier = track, contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
         Box(
             modifier = Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .then(
-                    if (matte && !checked) {
-                        Modifier
-                            .shadow(1.5.dp, CircleShape, clip = false, ambientColor = palette.shadowDark, spotColor = palette.shadowDark)
-                            .background(knobColor, CircleShape)
-                            .border(1.dp, palette.border, CircleShape)
-                    } else if (matte) {
-                        Modifier.background(knobColor, CircleShape)
-                    } else {
-                        Modifier.background(knobColor, CircleShape)
-                    },
-                ),
+                .background(knobColor, CircleShape),
         )
     }
 }

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -68,6 +69,10 @@ import fool.akza.foto.ui.theme.ShadowDark
 import fool.akza.foto.ui.theme.TextPrimary
 import fool.akza.foto.ui.theme.Well
 import fool.akza.foto.ui.theme.WellBorder
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 
 private val ShadcnRadius = RoundedCornerShape(24.dp)
 
@@ -163,7 +168,7 @@ fun PermissionGate(
             modifier = rootModifier
                 .fillMaxSize()
                 .background(AmoledBlack)
-                .padding(24.dp),
+                .padding(if (isMatteAppearance) 16.dp else 24.dp),
             contentAlignment = Alignment.Center,
         ) {
             PermissionCard(
@@ -181,12 +186,21 @@ private fun PermissionCard(
     onRequest: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val matte = isMatteAppearance
+    val cardShape = if (matte) RoundedCornerShape(24.dp) else ShadcnRadius
     Column(
         modifier = Modifier
-            .widthIn(max = 360.dp)
-            .shadow(10.dp, ShadcnRadius, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
-            .background(Surface, ShadcnRadius)
-            .border(1.dp, Border, ShadcnRadius),
+            .widthIn(max = 361.dp)
+            .then(
+                if (matte) {
+                    Modifier.neumoOverlay(cardShape, Surface)
+                } else {
+                    Modifier
+                        .shadow(10.dp, cardShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+                        .background(Surface, cardShape)
+                        .border(1.dp, Border, cardShape)
+                },
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(
@@ -201,9 +215,16 @@ private fun PermissionCard(
             Box(
                 modifier = Modifier
                     .size(62.dp)
-                    .clip(CircleShape)
-                    .background(Well)
-                    .border(1.dp, WellBorder, CircleShape),
+                    .then(
+                        if (matte) {
+                            Modifier.neumoWell(CircleShape).clip(CircleShape)
+                        } else {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(Well)
+                                .border(1.dp, WellBorder, CircleShape)
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -243,10 +264,15 @@ private fun PermissionCard(
                 onClick = onRequest,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(48.dp)
+                    .then(
+                        if (matte) {
+                            Modifier.neumoRaised(RoundedCornerShape(16.dp), elevation = 4.dp, color = Accent)
+                        } else Modifier,
+                    ),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent,
+                    containerColor = if (matte) Color.Transparent else Accent,
                     contentColor = OnAccent,
                 ),
             ) {
@@ -261,13 +287,18 @@ private fun PermissionCard(
                     onClick = onOpenSettings,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(48.dp)
+                        .then(
+                            if (matte) {
+                                Modifier.neumoRaised(RoundedCornerShape(16.dp), elevation = 4.dp, color = Surface)
+                            } else Modifier,
+                        ),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Surface,
+                        containerColor = if (matte) Color.Transparent else Surface,
                         contentColor = TextPrimary,
                     ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Border),
+                    border = if (matte) null else androidx.compose.foundation.BorderStroke(1.dp, Border),
                 ) {
                     Text(
                         text = stringResource(R.string.permission_open_settings),

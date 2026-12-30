@@ -1,7 +1,6 @@
 package fool.akza.foto.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -12,7 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -24,9 +24,7 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import fool.akza.foto.data.Appearance
-import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.LocalFotoAppearance
-import fool.akza.foto.ui.theme.ShadowDark
 import fool.akza.foto.ui.theme.Surface
 
 /** Height of every app bar, excluding the status-bar inset. */
@@ -80,15 +78,17 @@ fun FrostedHeaderScaffold(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
-                    .shadow(
-                        elevation = 10.dp,
-                        shape = HeaderSlabShape,
-                        clip = false,
-                        ambientColor = ShadowDark,
-                        spotColor = ShadowDark,
-                    )
-                    .background(Surface, HeaderSlabShape)
-                    .border(1.dp, Border.copy(alpha = 0.55f), HeaderSlabShape),
+                    .dropShadow(HeaderSlabShape) {
+                        radius = 22.dp.toPx()
+                        offset = Offset(0f, 12.dp.toPx())
+                        color = Color(0xFF0C0D0F)
+                    }
+                    .dropShadow(HeaderSlabShape) {
+                        radius = 0f
+                        offset = Offset(0f, 1.dp.toPx())
+                        color = Color(0xFF2A2C33)
+                    }
+                    .background(Surface, HeaderSlabShape),
             ) {
                 header()
             }

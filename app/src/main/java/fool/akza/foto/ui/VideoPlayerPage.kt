@@ -84,6 +84,8 @@ import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -398,10 +400,15 @@ fun VideoPlayerPage(
                         .graphicsLayer { alpha = controlsAlpha.value },
                     contentAlignment = Alignment.Center,
                 ) {
+                    val playShape = CircleShape
                     Surface(
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(CircleShape)
+                            .then(
+                                if (isMatteAppearance) Modifier.neumoOverlay(playShape, ThemeSurface)
+                                else Modifier,
+                            )
+                            .clip(playShape)
                             .clickable(
                                 enabled = controlsVisible,
                                 interactionSource = remember { MutableInteractionSource() },
@@ -410,10 +417,10 @@ fun VideoPlayerPage(
                                 showControls()
                                 playPauseState.onClick()
                             },
-                        shape = CircleShape,
-                        color = ThemeSurface,
-                        border = BorderStroke(1.dp, Border),
-                        shadowElevation = 10.dp,
+                        shape = playShape,
+                        color = if (isMatteAppearance) Color.Transparent else ThemeSurface,
+                        border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                        shadowElevation = if (isMatteAppearance) 0.dp else 10.dp,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -435,16 +442,24 @@ fun VideoPlayerPage(
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 12.dp),
             ) {
+                val hudShape = RoundedCornerShape(24.dp)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = ThemeSurface,
-                    border = BorderStroke(1.dp, Border),
-                    shadowElevation = 10.dp,
+                    modifier = Modifier.then(
+                        if (isMatteAppearance) Modifier.neumoOverlay(hudShape, ThemeSurface)
+                        else Modifier,
+                    ),
+                    shape = hudShape,
+                    color = if (isMatteAppearance) Color.Transparent else ThemeSurface,
+                    border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                    shadowElevation = if (isMatteAppearance) 0.dp else 10.dp,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(
+                                horizontal = 10.dp,
+                                vertical = if (isMatteAppearance) 12.dp else 8.dp,
+                            ),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -454,8 +469,8 @@ fun VideoPlayerPage(
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .clip(CircleShape)
                                     .neumoRaised(CircleShape, elevation = 2.dp, color = SurfaceHi)
+                                    .clip(CircleShape)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -515,13 +530,19 @@ fun VideoPlayerPage(
                                 )
                             }
                             Box {
+                                val chipShape = RoundedCornerShape(if (isMatteAppearance) 15.dp else 10.dp)
                                 Text(
                                     text = formatSpeed(playbackSpeed),
                                     color = TextMuted,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .then(
+                                            if (isMatteAppearance) {
+                                                Modifier.neumoRaised(chipShape, elevation = 2.dp, color = SurfaceHi)
+                                            } else Modifier,
+                                        )
+                                        .clip(chipShape)
                                         .clickable(
                                             interactionSource = remember { MutableInteractionSource() },
                                             indication = null,
@@ -529,7 +550,10 @@ fun VideoPlayerPage(
                                             showControls()
                                             speedMenuExpanded = true
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        .padding(
+                                            horizontal = 10.dp,
+                                            vertical = if (isMatteAppearance) 7.dp else 10.dp,
+                                        ),
                                 )
                                 DropdownMenu(
                                     expanded = speedMenuExpanded,

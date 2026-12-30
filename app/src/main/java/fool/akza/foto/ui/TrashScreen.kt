@@ -79,6 +79,9 @@ import fool.akza.foto.ui.theme.RaisedSurface
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -392,14 +395,57 @@ private fun TrashRow(
     // Private entries have no MediaStore row; point the preview at the bytes
     // kept in Foto's private trash so thumbnails and the viewer still work.
     val preview = remember(entry) { TrashRepository.previewItem(context, entry) }
+    val matte = isMatteAppearance
+    val rowShape = RoundedCornerShape(20.dp)
+    val thumbShape = RoundedCornerShape(15.dp)
+    val thumbContent: @Composable () -> Unit = {
+        // Glyph sits behind the preview and shows through when a provider
+        // cannot decode a trashed row.
+        Icon(
+            imageVector = if (entry.isVideo) Icons.Filled.PlayArrow else Icons.Outlined.Image,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(20.dp),
+        )
+        if (preview != null) {
+            if (preview.isVideo) {
+                VideoPosterThumb(
+                    item = preview,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // Small play affordance on top of the poster.
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier
+                            .padding(3.dp)
+                            .size(14.dp),
+                    )
+                }
+            } else {
+                AsyncImage(
+                    model = preview.uri,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (matte) Modifier.neumoRaised(rowShape, elevation = 4.dp)
+                else Modifier,
+            )
             .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(20.dp),
+        shape = rowShape,
         color = ThemeSurface,
-        border = BorderStroke(1.dp, Border),
-        shadowElevation = 4.dp,
+        border = if (matte) null else BorderStroke(1.dp, Border),
+        shadowElevation = if (matte) 0.dp else 4.dp,
     ) {
         Row(
             modifier = Modifier
@@ -410,44 +456,32 @@ private fun TrashRow(
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(Well)
-                    .border(1.dp, WellBorder, RoundedCornerShape(15.dp))
+                    .then(
+                        if (matte) {
+                            Modifier.neumoWell(thumbShape).clip(thumbShape)
+                        } else {
+                            Modifier
+                                .clip(thumbShape)
+                                .background(Well)
+                                .border(1.dp, WellBorder, thumbShape)
+                        },
+                    )
                     .onGloballyPositioned { onThumbPositioned(it.boundsInWindow()) },
                 contentAlignment = Alignment.Center,
             ) {
-                // Glyph sits behind the preview and shows through when a provider
-                // cannot decode a trashed row.
-                Icon(
-                    imageVector = if (entry.isVideo) Icons.Filled.PlayArrow else Icons.Outlined.Image,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(20.dp),
-                )
-                if (preview != null) {
-                    if (preview.isVideo) {
-                        VideoPosterThumb(
-                            item = preview,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        // Small play affordance on top of the poster.
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = TextPrimary,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(3.dp)
-                                .size(14.dp),
-                        )
-                    } else {
-                        AsyncImage(
-                            model = preview.uri,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                if (matte) {
+                    // Rev 2 recessed thumb well with a 4dp inset photo (11dp corners).
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(11.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        thumbContent()
                     }
+                } else {
+                    thumbContent()
                 }
             }
             Spacer(Modifier.width(12.dp))

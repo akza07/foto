@@ -110,6 +110,10 @@ import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -638,6 +642,7 @@ fun FullImageViewer(
     val latestRadialActions = rememberUpdatedState(radialActions)
     val latestIsVideo = rememberUpdatedState(currentPageIsVideo)
     val latestPlayback = rememberUpdatedState(playback)
+    val matteWheel = isMatteAppearance
 
     Box(
         modifier = Modifier
@@ -729,7 +734,13 @@ fun FullImageViewer(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         last = change.position
                         if (!change.pressed) break
-                        val hovered = radialActionAt(last, radialCenter, density, openActions)
+                        val hovered = radialActionAt(
+                            last,
+                            radialCenter,
+                            density,
+                            openActions,
+                            radialHubRadius(matteWheel),
+                        )
                         if (hovered != radialHovered) {
                             if (hovered != null) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -911,14 +922,19 @@ fun FullImageViewer(
                 contentDescription = stringResource(R.string.action_back),
                 onClick = close,
                 enabled = if (currentPageIsVideo) videoControlsVisible else imageControlsVisible,
-                size = 40.dp,
+                size = if (isMatteAppearance) 42.dp else 40.dp,
                 iconSize = 21.dp,
             )
+            val counterShape = RoundedCornerShape(50)
             Surface(
-                shape = RoundedCornerShape(50),
-                color = ThemeSurface,
-                border = BorderStroke(1.dp, Border),
-                shadowElevation = 3.dp,
+                modifier = Modifier.then(
+                    if (isMatteAppearance) Modifier.neumoRaised(counterShape, elevation = 4.dp, color = ThemeSurface)
+                    else Modifier,
+                ),
+                shape = counterShape,
+                color = if (isMatteAppearance) androidx.compose.ui.graphics.Color.Transparent else ThemeSurface,
+                border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                shadowElevation = if (isMatteAppearance) 0.dp else 3.dp,
             ) {
                 Text(
                     text = stringResource(R.string.viewer_position, currentIndex + 1, items.size),
@@ -1318,9 +1334,16 @@ private fun ViewerMoreMenu(
                     )
                 }
                 .width(200.dp)
-                .shadow(10.dp, MoreMenuShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
-                .background(ThemeSurface, MoreMenuShape)
-                .border(1.dp, Border, MoreMenuShape)
+                .then(
+                    if (isMatteAppearance) {
+                        Modifier.neumoOverlay(MoreMenuShape, ThemeSurface)
+                    } else {
+                        Modifier
+                            .shadow(10.dp, MoreMenuShape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+                            .background(ThemeSurface, MoreMenuShape)
+                            .border(1.dp, Border, MoreMenuShape)
+                    },
+                )
                 .pointerInput(Unit) { detectTapGestures { } }
                 .padding(vertical = 8.dp),
         ) {
@@ -1350,12 +1373,20 @@ private fun MoreMenuRow(action: ViewerAction, onClick: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val iconShape = CircleShape
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(CircleShape)
-                .background(Well)
-                .border(1.dp, fool.akza.foto.ui.theme.WellBorder, CircleShape),
+                .then(
+                    if (isMatteAppearance) {
+                        Modifier.neumoWell(iconShape).clip(iconShape)
+                    } else {
+                        Modifier
+                            .clip(iconShape)
+                            .background(Well)
+                            .border(1.dp, fool.akza.foto.ui.theme.WellBorder, iconShape)
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

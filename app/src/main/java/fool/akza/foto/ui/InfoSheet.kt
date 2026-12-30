@@ -52,6 +52,8 @@ import fool.akza.foto.ui.theme.NeumoIconButton
 import fool.akza.foto.ui.theme.Surface as SurfaceColor
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
 
 /**
  * Bottom sheet with everything the file knows about itself: name, type, size,
@@ -88,22 +90,28 @@ internal fun InfoSheet(item: MediaItem, onClose: () -> Unit) {
                 .clickable(onClick = onClose),
         )
 
+        val sheetShape = RoundedCornerShape(24.dp)
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(12.dp)
                 .heightIn(max = sheetMaxHeight)
+                .then(
+                    if (isMatteAppearance) {
+                        Modifier.neumoOverlay(sheetShape, SurfaceColor)
+                    } else Modifier,
+                )
                 // Swallow taps on the sheet so reading a row doesn't dismiss it.
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                 ),
-            shape = RoundedCornerShape(24.dp),
+            shape = sheetShape,
             color = SurfaceColor,
-            border = BorderStroke(1.dp, Border),
-            shadowElevation = 12.dp,
+            border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+            shadowElevation = if (isMatteAppearance) 0.dp else 12.dp,
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp)) {
                 InfoHeader(onClose = onClose)

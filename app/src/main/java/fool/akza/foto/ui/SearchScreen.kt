@@ -85,6 +85,7 @@ import fool.akza.foto.ui.theme.Surface
 import fool.akza.foto.ui.theme.Well
 import fool.akza.foto.ui.theme.neumoRaised
 import fool.akza.foto.ui.theme.neumoWell
+import fool.akza.foto.ui.theme.isMatteAppearance
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
@@ -149,8 +150,8 @@ private fun SearchHit(
             Box(
                 modifier = Modifier
                     .padding(10.dp)
-                    .clip(RoundedCornerShape(11.dp))
                     .neumoRaised(RoundedCornerShape(11.dp), elevation = 2.dp, color = Surface)
+                    .clip(RoundedCornerShape(11.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
@@ -280,8 +281,8 @@ fun SearchScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(42.dp)
-                        .clip(wellShape)
                         .neumoWell(wellShape)
+                        .clip(wellShape)
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -336,8 +337,8 @@ fun SearchScreen(
                         Box(
                             modifier = Modifier
                                 .size(26.dp)
-                                .clip(clearShape)
                                 .neumoRaised(clearShape, elevation = 2.dp, color = Surface)
+                                .clip(clearShape)
                                 .clickable(onClick = { query = "" }),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -421,7 +422,7 @@ fun SearchScreen(
                             text = stringResource(R.string.search_scope),
                             color = TextMuted,
                             fontSize = 13.sp,
-                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                            modifier = Modifier.padding(start = if (isMatteAppearance) 0.dp else 4.dp, top = 4.dp),
                         )
                     }
                     if (indexProgress.isIndexing) {

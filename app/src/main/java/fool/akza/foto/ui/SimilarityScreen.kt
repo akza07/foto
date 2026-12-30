@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -138,11 +139,13 @@ import fool.akza.foto.ui.theme.OnAccent
 import fool.akza.foto.ui.theme.Well
 import fool.akza.foto.ui.theme.WellBorder
 import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.ControlBorder
 import fool.akza.foto.ui.theme.DeleteRed
 import fool.akza.foto.ui.theme.EmptySurface
 import fool.akza.foto.ui.theme.Surface as ThemeSurface
+import fool.akza.foto.ui.theme.isMatteAppearance
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
 
@@ -572,25 +575,39 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: () 
     val duplicates = snapshot?.duplicatePhotos ?: 0
     val indexed = snapshot?.indexedPhotos ?: 0
 
+    val matte = isMatteAppearance
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (matte) Modifier.neumoRaised(SimilarityCardShape, elevation = 4.dp, color = ThemeSurface)
+                else Modifier,
+            ),
         shape = SimilarityCardShape,
         color = ThemeSurface,
-        border = BorderStroke(1.dp, Border),
-        shadowElevation = 4.dp,
+        border = if (matte) null else BorderStroke(1.dp, Border),
+        shadowElevation = if (matte) 0.dp else 4.dp,
     ) {
         Row(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(if (matte) 18.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // An icon well gives the headline something to anchor to. A bare
             // large number on a dark card reads as an unlabelled stat.
+            val wellSize = if (matte) 54.dp else 48.dp
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Well)
-                    .border(1.dp, WellBorder, CircleShape),
+                    .size(wellSize)
+                    .then(
+                        if (matte) {
+                            Modifier.neumoWell(CircleShape).clip(CircleShape)
+                        } else {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(Well)
+                                .border(1.dp, WellBorder, CircleShape)
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -598,7 +615,7 @@ private fun SimilaritySummaryCard(snapshot: SimilaritySnapshot?, isIndexing: () 
                     imageVector = Icons.Outlined.Workspaces,
                     contentDescription = null,
                     tint = Accent,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(if (matte) 24.dp else 24.dp),
                 )
             }
             Spacer(Modifier.width(16.dp))
@@ -678,26 +695,49 @@ private fun SimilarityGroupCard(
     onThumbPositioned: (Uri, Rect) -> Unit,
     onThumbDisposed: (Uri) -> Unit,
 ) {
+    val matte = isMatteAppearance
     val count = group.size
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (matte) Modifier.neumoRaised(SimilarityCardShape, elevation = 4.dp, color = ThemeSurface)
+                else Modifier,
+            ),
         shape = SimilarityCardShape,
         color = ThemeSurface,
-        border = BorderStroke(1.dp, Border),
-        shadowElevation = 4.dp,
+        border = if (matte) null else BorderStroke(1.dp, Border),
+        shadowElevation = if (matte) 0.dp else 4.dp,
     ) {
         Column(modifier = Modifier.padding(vertical = 16.dp)) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    // Copies of the same shot: "Group N" labels the cluster.
-                    imageVector = Icons.Outlined.ContentCopy,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(18.dp),
-                )
+                if (matte) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .neumoWell(CircleShape)
+                            .clip(CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            tint = Accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                } else {
+                    Icon(
+                        // Copies of the same shot: "Group N" labels the cluster.
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.similarity_group_label, groupIndex),
@@ -758,7 +798,10 @@ private fun SimilarityGroupCard(
                 // One row, two equal shares: Keep best and Not similar.
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        8.dp,
+                        if (matte) Alignment.CenterHorizontally else Alignment.Start,
+                    ),
                 ) {
                     GroupAction(
                         text = stringResource(R.string.similarity_action_keep_best),
@@ -769,7 +812,7 @@ private fun SimilarityGroupCard(
                             count - 1,
                         ),
                         onClick = onKeepBest,
-                        modifier = Modifier.weight(1f),
+                        modifier = if (matte) Modifier else Modifier.weight(1f),
                     )
                     GroupAction(
                         text = stringResource(R.string.similarity_action_not_similar),
@@ -777,7 +820,7 @@ private fun SimilarityGroupCard(
                         style = GroupActionStyle.NEUTRAL,
                         description = stringResource(R.string.similarity_not_similar_description),
                         onClick = onNotSimilar,
-                        modifier = Modifier.weight(1f),
+                        modifier = if (matte) Modifier else Modifier.weight(1f),
                     )
                 }
             }
@@ -791,20 +834,24 @@ private enum class GroupActionStyle { DESTRUCTIVE, PRIMARY, NEUTRAL }
 @Composable
 private fun MatchChip(matchPercent: Int) {
     val matchDescription = stringResource(R.string.similarity_match_description, matchPercent)
+    val matte = isMatteAppearance
+    val chipShape = if (matte) RoundedCornerShape(14.dp) else CircleShape
     Surface(
-        shape = CircleShape,
-        color = Well,
-        border = BorderStroke(1.dp, WellBorder),
-        modifier = Modifier.semantics {
-            contentDescription = matchDescription
-        },
+        shape = chipShape,
+        color = if (matte) Color.Transparent else Well,
+        border = if (matte) null else BorderStroke(1.dp, WellBorder),
+        modifier = Modifier
+            .then(if (matte) Modifier.neumoWell(chipShape) else Modifier)
+            .semantics {
+                contentDescription = matchDescription
+            },
     ) {
         Text(
             text = stringResource(R.string.similarity_match_chip, matchPercent),
-            color = TextPrimary,
+            color = if (matte) TextMuted else TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (matte) 6.dp else 5.dp),
         )
     }
 }
@@ -851,12 +898,21 @@ private fun GroupThumb(
         modifier = Modifier.width(GroupThumbSize),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val matte = isMatteAppearance
+        val thumbShape = RoundedCornerShape(16.dp)
         Box(
             modifier = Modifier
                 .size(GroupThumbSize)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Well)
-                .border(1.dp, WellBorder, RoundedCornerShape(16.dp))
+                .then(
+                    if (matte) {
+                        Modifier.neumoWell(thumbShape).clip(thumbShape)
+                    } else {
+                        Modifier
+                            .clip(thumbShape)
+                            .background(Well)
+                            .border(1.dp, WellBorder, thumbShape)
+                    },
+                )
                 // Default indication: a visible press state, which the previous
                 // `indication = null` suppressed entirely.
                 .combinedClickable(
@@ -898,8 +954,14 @@ private fun GroupThumb(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(8.dp)
-                        .clip(CircleShape)
-                        .background(Accent)
+                        .then(
+                            if (matte) {
+                                Modifier.neumoRaised(CircleShape, elevation = 2.dp, color = Accent)
+                                    .clip(CircleShape)
+                            } else {
+                                Modifier.clip(CircleShape).background(Accent)
+                            },
+                        )
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -957,6 +1019,7 @@ private fun GroupAction(
         GroupActionStyle.PRIMARY -> OnAccent
         GroupActionStyle.NEUTRAL -> TextPrimary
     }
+    val matte = isMatteAppearance
     val background = when (style) {
         GroupActionStyle.PRIMARY -> Accent
         else -> ThemeSurface
@@ -968,11 +1031,19 @@ private fun GroupAction(
 
     Surface(
         shape = CircleShape,
-        color = background,
-        border = BorderStroke(1.dp, outline),
-        shadowElevation = 3.dp,
+        color = if (matte) Color.Transparent else background,
+        border = if (matte) null else BorderStroke(1.dp, outline),
+        shadowElevation = if (matte) 0.dp else 3.dp,
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .then(
+                if (matte) {
+                    Modifier
+                        .height(44.dp)
+                        .neumoRaised(CircleShape, elevation = 4.dp, color = background)
+                } else {
+                    Modifier.heightIn(min = 48.dp)
+                },
+            )
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -981,12 +1052,14 @@ private fun GroupAction(
         // + label sit in the middle of each share; when wrapping they keep a
         // symmetric inset instead, the way a standalone pill reads.
         Box(
-            modifier = if (expand) {
-                Modifier
+            modifier = when {
+                matte -> Modifier
+                    .fillMaxHeight()
+                    .padding(horizontal = 8.dp)
+                expand -> Modifier
                     .fillMaxWidth()
                     .padding(vertical = 12.dp)
-            } else {
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                else -> Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             },
             contentAlignment = Alignment.Center,
         ) {
@@ -1032,12 +1105,20 @@ private fun EmptySimilarity(
             .padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val matte = isMatteAppearance
         Box(
             modifier = Modifier
                 .size(64.dp)
-                .clip(CircleShape)
-                .background(Well)
-                .border(1.dp, WellBorder, CircleShape),
+                .then(
+                    if (matte) {
+                        Modifier.neumoWell(CircleShape).clip(CircleShape)
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Well)
+                            .border(1.dp, WellBorder, CircleShape)
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -1069,10 +1150,15 @@ private fun EmptySimilarity(
             Spacer(Modifier.height(20.dp))
             Surface(
                 shape = CircleShape,
-                color = Accent,
-                shadowElevation = 3.dp,
+                color = if (isMatteAppearance) Color.Transparent else Accent,
+                shadowElevation = if (isMatteAppearance) 0.dp else 3.dp,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
+                    .then(
+                        if (isMatteAppearance) {
+                            Modifier.neumoRaised(CircleShape, elevation = 4.dp, color = Accent)
+                        } else Modifier,
+                    )
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onAction),
             ) {
@@ -1134,8 +1220,8 @@ internal fun SimilarityTile(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(SimilarityTileShape)
             .neumoRaised(SimilarityTileShape, elevation = 4.dp)
+            .clip(SimilarityTileShape)
             .semantics { contentDescription = "$label, $caption" }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1143,7 +1229,7 @@ internal fun SimilarityTile(
                 onClick = onClick,
             ),
     ) {
-        if (preview != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (!isMatteAppearance && preview != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Thumb(
                 item = preview,
                 modifier = Modifier
@@ -1154,8 +1240,8 @@ internal fun SimilarityTile(
                         scaleY = 1.2f
                     },
             )
+            Box(modifier = Modifier.matchParentSize().background(AmoledBlack.copy(alpha = 0.35f)))
         }
-        Box(modifier = Modifier.matchParentSize().background(AmoledBlack.copy(alpha = 0.35f)))
         Column(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -46,6 +47,7 @@ import fool.akza.foto.data.MediaItem
 import fool.akza.foto.data.GalleryDirectory
 import fool.akza.foto.data.SelectionActionPlacement
 import fool.akza.foto.ui.theme.Accent
+import fool.akza.foto.ui.theme.DeleteRed
 import fool.akza.foto.ui.theme.AmoledBlack
 import fool.akza.foto.ui.theme.OnAccent
 import fool.akza.foto.ui.theme.SurfaceHi
@@ -55,6 +57,8 @@ import fool.akza.foto.ui.theme.Border
 import fool.akza.foto.ui.theme.Surface as SurfaceColor
 import fool.akza.foto.ui.theme.TextMuted
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
 
 /** Holds the gallery's selection-mode state and the set of selected items/folders. */
 data class SelectionState(
@@ -186,15 +190,21 @@ private fun SelectionSideRail(
     onShare: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val railShape = RoundedCornerShape(26.dp)
     Surface(
         modifier = modifier
             .navigationBarsPadding()
             .padding(12.dp)
-            .width(SelectionRailWidth),
-        shape = RoundedCornerShape(26.dp),
-        color = SurfaceColor,
-        border = BorderStroke(1.dp, Border),
-        shadowElevation = 8.dp,
+            .width(SelectionRailWidth)
+            .then(
+                if (isMatteAppearance) {
+                    Modifier.neumoOverlay(railShape, SurfaceColor)
+                } else Modifier,
+            ),
+        shape = railShape,
+        color = if (isMatteAppearance) Color.Transparent else SurfaceColor,
+        border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+        shadowElevation = if (isMatteAppearance) 0.dp else 8.dp,
     ) {
         Box {
             // The rail overlaps the grid, so swallow taps that land between the
@@ -240,14 +250,14 @@ internal fun SelectionAction(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(CircleShape)
-                .neumoRaised(CircleShape, elevation = 2.dp, color = SurfaceHi),
+                .neumoRaised(CircleShape, elevation = 2.dp, color = SurfaceHi)
+                .clip(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = TextPrimary,
+                tint = if (icon == Icons.Outlined.Delete) DeleteRed else TextPrimary,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -279,14 +289,14 @@ private fun SelectionRailAction(
         Box(
             modifier = Modifier
                 .size(32.dp)
-                .clip(CircleShape)
-                .neumoRaised(CircleShape, elevation = 2.dp, color = SurfaceHi),
+                .neumoRaised(CircleShape, elevation = 2.dp, color = SurfaceHi)
+                .clip(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = TextPrimary,
+                tint = if (icon == Icons.Outlined.Delete) DeleteRed else TextPrimary,
                 modifier = Modifier.size(17.dp),
             )
         }
@@ -308,11 +318,11 @@ internal fun SelectionBadge(selected: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(24.dp)
-            .clip(badgeShape)
             .then(
                 if (selected) Modifier.neumoRaised(badgeShape, elevation = 2.dp, color = Accent)
                 else Modifier.neumoWell(badgeShape),
-            ),
+            )
+            .clip(badgeShape),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) {

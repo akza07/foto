@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -69,6 +70,11 @@ import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.OnAccent
 import fool.akza.foto.ui.theme.ShadowDark
 import fool.akza.foto.ui.theme.TextPrimary
+import fool.akza.foto.ui.theme.RedWell
+import fool.akza.foto.ui.theme.SurfaceHi
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
@@ -96,6 +102,7 @@ internal fun TutorialScreen(onDone: () -> Unit) {
     val pagerState = rememberPagerState(pageCount = { TutorialPages.size })
     val scope = rememberCoroutineScope()
     val onLastPage = pagerState.currentPage == TutorialPages.lastIndex
+    val matte = isMatteAppearance
 
     BackHandler { onDone() }
 
@@ -159,11 +166,17 @@ internal fun TutorialScreen(onDone: () -> Unit) {
                 }
             }
 
+            val btnShape = if (matte) RoundedCornerShape(16.dp) else RoundedCornerShape(12.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .then(
+                        if (matte) {
+                            Modifier.neumoRaised(btnShape, elevation = 4.dp, color = Accent)
+                        } else Modifier,
+                    )
+                    .clip(btnShape)
                     .clickable {
                         if (onLastPage) {
                             onDone()
@@ -171,9 +184,9 @@ internal fun TutorialScreen(onDone: () -> Unit) {
                             scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                         }
                     },
-                shape = RoundedCornerShape(16.dp),
-                color = Accent,
-                shadowElevation = 4.dp,
+                shape = btnShape,
+                color = if (matte) Color.Transparent else Accent,
+                shadowElevation = if (matte) 0.dp else 4.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
@@ -223,51 +236,167 @@ private fun TutorialPageContent(page: TutorialPage) {
 
 @Composable
 private fun MockCard(content: @Composable () -> Unit) {
+    val matte = isMatteAppearance
+    val shape = if (matte) RoundedCornerShape(28.dp) else RoundedCornerShape(22.dp)
+    val base = Modifier
+        .fillMaxWidth(0.86f)
+        .aspectRatio(4f / 3f)
     Box(
-        modifier = Modifier
-            .fillMaxWidth(0.86f)
-            .aspectRatio(4f / 3f)
-            .shadow(6.dp, RoundedCornerShape(22.dp), clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
-            .clip(RoundedCornerShape(22.dp))
-            .background(ThemeSurface)
-            .border(1.dp, Border, RoundedCornerShape(22.dp)),
+        modifier = if (matte) {
+            base.neumoRaised(shape, elevation = 4.dp, color = ThemeSurface).clip(shape)
+        } else {
+            base
+                .shadow(6.dp, shape, clip = false, ambientColor = ShadowDark, spotColor = ShadowDark)
+                .clip(shape)
+                .background(ThemeSurface)
+                .border(1.dp, Border, shape)
+        },
     ) {
         content()
     }
 }
 
+private data class MockScene(
+    val base: Color,
+    val sun: Color,
+    val mid: Color,
+    val dark: Color,
+)
+
+private val MockScenes = listOf(
+    MockScene(Color(0xFFB07A62), Color(0xFFDCC5A4), Color(0xFF8E6049), Color(0xFF5D3A2E)),
+    MockScene(Color(0xFF7D93A0), Color(0xFFCBD0CA), Color(0xFF647C89), Color(0xFF374B57)),
+    MockScene(Color(0xFF87977B), Color(0xFFD1C9AA), Color(0xFF66775C), Color(0xFF3F4C3C)),
+    MockScene(Color(0xFFB3916C), Color(0xFFE3CFA9), Color(0xFF947252), Color(0xFF62492F)),
+    MockScene(Color(0xFF747C8B), Color(0xFFC7CBD2), Color(0xFF5C6472), Color(0xFF3F4653)),
+    MockScene(Color(0xFF9D808E), Color(0xFFE0CCD2), Color(0xFF806672), Color(0xFF594450)),
+    MockScene(Color(0xFF8893A1), Color(0xFFD8DDE3), Color(0xFF6B7684), Color(0xFF4C5663)),
+    MockScene(Color(0xFF979374), Color(0xFFDDD7B3), Color(0xFF7A775B), Color(0xFF55523C)),
+    MockScene(Color(0xFF606481), Color(0xFFC8CBE0), Color(0xFF4A4E68), Color(0xFF33364B)),
+)
+
 @Composable
-private fun MockTile(modifier: Modifier = Modifier, video: Boolean = false, checked: Boolean = false) {
+private fun MockTile(
+    modifier: Modifier = Modifier,
+    video: Boolean = false,
+    checked: Boolean = false,
+    scene: Int = 0,
+) {
+    val matte = isMatteAppearance
+    if (!matte) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(9.dp))
+                .background(Border),
+        ) {
+            if (video) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = TextPrimary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                        .size(13.dp),
+                )
+            }
+            if (checked) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(TextPrimary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = AmoledBlack,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
+            }
+        }
+        return
+    }
+    val shape = RoundedCornerShape(11.dp)
+    val colors = MockScenes[Math.floorMod(scene, MockScenes.size)]
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(Border),
+            .neumoWell(shape)
+            .clip(shape),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.base),
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawCircle(
+                    color = colors.sun,
+                    radius = 4.dp.toPx(),
+                    center = Offset(w * 0.72f, h * 0.34f),
+                )
+                val mid = Path().apply {
+                    moveTo(0f, h)
+                    lineTo(0f, h * 0.64f)
+                    lineTo(w * 0.34f, h * 0.42f)
+                    lineTo(w * 0.58f, h * 0.68f)
+                    lineTo(w, h * 0.46f)
+                    lineTo(w, h)
+                    close()
+                }
+                drawPath(mid, colors.mid)
+                val dark = Path().apply {
+                    moveTo(0f, h)
+                    lineTo(0f, h * 0.82f)
+                    lineTo(w * 0.42f, h * 0.62f)
+                    lineTo(w * 0.72f, h * 0.82f)
+                    lineTo(w, h * 0.70f)
+                    lineTo(w, h)
+                    close()
+                }
+                drawPath(dark, colors.dark)
+            }
+        }
         if (video) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = null,
-                tint = TextPrimary,
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-                    .size(13.dp),
-            )
+                    .padding(5.dp)
+                    .size(18.dp)
+                    .neumoRaised(CircleShape, elevation = 2.dp, color = ThemeSurface)
+                    .clip(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = TextPrimary,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
         }
         if (checked) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(4.dp)
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(TextPrimary),
+                    .padding(6.dp)
+                    .size(18.dp)
+                    .neumoRaised(CircleShape, elevation = 2.dp, color = Accent)
+                    .clip(CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Check,
                     contentDescription = null,
-                    tint = AmoledBlack,
+                    tint = OnAccent,
                     modifier = Modifier.size(11.dp),
                 )
             }
@@ -277,19 +406,20 @@ private fun MockTile(modifier: Modifier = Modifier, video: Boolean = false, chec
 
 @Composable
 private fun WelcomeIllustration() {
+    val matte = isMatteAppearance
     MockCard {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+                .padding(horizontal = if (matte) 34.dp else 18.dp, vertical = if (matte) 28.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (matte) 8.dp else 9.dp),
         ) {
             repeat(3) { row ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (matte) 8.dp else 9.dp),
                 ) {
                     repeat(3) { col ->
                         MockTile(
@@ -297,6 +427,7 @@ private fun WelcomeIllustration() {
                                 .weight(1f)
                                 .fillMaxHeight(),
                             video = row == 0 && col == 1,
+                            scene = row * 3 + col,
                         )
                     }
                 }
@@ -346,6 +477,7 @@ private fun BrowseIllustration() {
                                 .weight(1f)
                                 .fillMaxHeight(),
                             video = row == 1 && col == 2,
+                            scene = 3 + row * 3 + col,
                         )
                     }
                 }
@@ -396,6 +528,10 @@ private fun ViewerIllustration() {
 
 @Composable
 private fun ActionsIllustration() {
+    if (isMatteAppearance) {
+        MatteActionsMock()
+        return
+    }
     val ringColor = Border
     MockCard {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -460,6 +596,87 @@ private fun ActionsIllustration() {
 }
 
 @Composable
+private fun MatteActionsMock() {
+    MockCard {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(168.dp)
+                    .neumoWell(CircleShape, AmoledBlack)
+                    .clip(CircleShape),
+            ) {
+                // Soft red Delete sector halo behind the top action.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 4.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(RedWell),
+                )
+                // Centre X on a tiny raised well.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(34.dp)
+                        .neumoRaised(CircleShape, elevation = 2.dp, color = ThemeSurface)
+                        .clip(CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                val actionShape = CircleShape
+                val actionModifier = Modifier
+                    .size(32.dp)
+                    .neumoRaised(actionShape, elevation = 4.dp, color = SurfaceHi)
+                    .clip(actionShape)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                        .then(actionModifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Delete, null, tint = DeleteRed, modifier = Modifier.size(16.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp)
+                        .then(actionModifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Info, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                        .then(actionModifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Share, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 12.dp)
+                        .then(actionModifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Crop, null, tint = TextPrimary, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SafetyIllustration() {
     MockCard {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -475,9 +692,9 @@ private fun SafetyIllustration() {
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), checked = true)
-                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), checked = true)
-                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight())
+                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), checked = true, scene = 0)
+                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), checked = true, scene = 1)
+                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), scene = 2)
                 }
                 Row(
                     modifier = Modifier
@@ -485,9 +702,9 @@ private fun SafetyIllustration() {
                         .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight())
-                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), checked = true)
-                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight())
+                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), scene = 3)
+                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), checked = true, scene = 4)
+                    MockTile(modifier = Modifier.weight(1f).fillMaxHeight(), scene = 5)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -510,21 +727,52 @@ private fun SafetyIllustration() {
                 }
             }
             // Undo pill.
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp),
-                shape = RoundedCornerShape(50),
-                color = TextPrimary,
-            ) {
-                Text(
-                    text = stringResource(R.string.undo_moved_to_trash) +
-                        "  ·  " + stringResource(R.string.action_undo),
-                    color = AmoledBlack,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                )
+            if (isMatteAppearance) {
+                val pillShape = RoundedCornerShape(50)
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 16.dp)
+                        .neumoRaised(pillShape, elevation = 4.dp, color = SurfaceHi),
+                    shape = pillShape,
+                    color = Color.Transparent,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.undo_moved_to_trash),
+                            color = TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = stringResource(R.string.action_undo),
+                            color = Accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(50),
+                    color = TextPrimary,
+                ) {
+                    Text(
+                        text = stringResource(R.string.undo_moved_to_trash) +
+                            "  ·  " + stringResource(R.string.action_undo),
+                        color = AmoledBlack,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
             }
         }
     }

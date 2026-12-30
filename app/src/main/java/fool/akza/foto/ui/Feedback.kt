@@ -65,6 +65,9 @@ import fool.akza.foto.ui.theme.Accent
 import fool.akza.foto.ui.theme.SurfaceHi
 import fool.akza.foto.ui.theme.TextPrimary
 import fool.akza.foto.ui.theme.Well
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
+import fool.akza.foto.ui.theme.neumoWell
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
@@ -95,12 +98,17 @@ internal fun Toast(message: String, key: Int, onDismiss: () -> Unit) {
             Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
+                    .then(
+                        if (isMatteAppearance) {
+                            Modifier.neumoOverlay(RoundedCornerShape(50), SurfaceHi)
+                        } else Modifier,
+                    )
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .padding(bottom = 8.dp),
                 shape = RoundedCornerShape(50),
                 color = SurfaceHi,
-                border = BorderStroke(1.dp, Border),
-                shadowElevation = 10.dp,
+                border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                shadowElevation = if (isMatteAppearance) 0.dp else 10.dp,
             ) {
                 Text(
                     text = message,
@@ -142,12 +150,17 @@ internal fun UndoBar(key: Int, onUndo: () -> Unit, onDismiss: () -> Unit) {
             Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
+                    .then(
+                        if (isMatteAppearance) {
+                            Modifier.neumoOverlay(RoundedCornerShape(50), SurfaceHi)
+                        } else Modifier,
+                    )
                     .semantics { liveRegion = LiveRegionMode.Polite }
                     .padding(bottom = 8.dp),
                 shape = RoundedCornerShape(50),
                 color = SurfaceHi,
-                border = BorderStroke(1.dp, Border),
-                shadowElevation = 10.dp,
+                border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                shadowElevation = if (isMatteAppearance) 0.dp else 10.dp,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -338,11 +351,16 @@ internal fun DeleteProgressOverlay(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 32.dp),
+                        .padding(horizontal = 32.dp)
+                        .then(
+                            if (isMatteAppearance) {
+                                Modifier.neumoOverlay(RoundedCornerShape(24.dp), SurfaceColor)
+                            } else Modifier,
+                        ),
                     shape = RoundedCornerShape(24.dp),
                     color = SurfaceColor,
-                    border = BorderStroke(1.dp, Border),
-                    shadowElevation = 12.dp,
+                    border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                    shadowElevation = if (isMatteAppearance) 0.dp else 12.dp,
                 ) {
                     Column(modifier = Modifier.padding(24.dp)) {
                         Text(
@@ -387,8 +405,13 @@ private fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .height(CardLineHeight)
-            .clip(shape)
-            .background(Well),
+            .then(
+                if (isMatteAppearance) {
+                    Modifier.neumoWell(shape)
+                } else {
+                    Modifier.clip(shape).background(Well)
+                },
+            ),
     ) {
         Box(
             modifier = Modifier
@@ -513,11 +536,16 @@ internal fun BusyOverlay(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 32.dp),
+                        .padding(horizontal = 32.dp)
+                        .then(
+                            if (isMatteAppearance) {
+                                Modifier.neumoOverlay(RoundedCornerShape(24.dp), SurfaceColor)
+                            } else Modifier,
+                        ),
                     shape = RoundedCornerShape(24.dp),
                     color = SurfaceColor,
-                    border = BorderStroke(1.dp, Border),
-                    shadowElevation = 12.dp,
+                    border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                    shadowElevation = if (isMatteAppearance) 0.dp else 12.dp,
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(

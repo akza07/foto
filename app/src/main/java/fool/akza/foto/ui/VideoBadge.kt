@@ -27,8 +27,8 @@ fun VideoBadge(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .size(26.dp)
-            .clip(CircleShape)
-            .neumoRaised(CircleShape, elevation = 2.dp, color = Surface),
+            .neumoRaised(CircleShape, elevation = 2.dp, color = Surface)
+            .clip(CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

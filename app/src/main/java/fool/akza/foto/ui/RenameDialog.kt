@@ -56,6 +56,10 @@ import fool.akza.foto.ui.theme.OnAccent
 import fool.akza.foto.ui.theme.TextPrimary
 import fool.akza.foto.ui.theme.Well
 import fool.akza.foto.ui.theme.WellBorder
+import fool.akza.foto.ui.theme.isMatteAppearance
+import fool.akza.foto.ui.theme.neumoOverlay
+import fool.akza.foto.ui.theme.neumoRaised
+import fool.akza.foto.ui.theme.neumoWell
 
 /** Display name split into an editable base and a fixed extension. */
 internal data class RenameNameParts(val base: String, val extension: String)
@@ -133,14 +137,20 @@ internal fun RenameDialog(
             LaunchedEffect(Unit) {
                 runCatching { focus.requestFocus() }
             }
+            val cardShape = RoundedCornerShape(24.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 32.dp),
-                shape = RoundedCornerShape(24.dp),
+                    .padding(horizontal = 32.dp)
+                    .then(
+                        if (isMatteAppearance) {
+                            Modifier.neumoOverlay(cardShape, ThemeSurface)
+                        } else Modifier,
+                    ),
+                shape = cardShape,
                 color = ThemeSurface,
-                border = BorderStroke(1.dp, Border),
-                shadowElevation = 10.dp,
+                border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+                shadowElevation = if (isMatteAppearance) 0.dp else 10.dp,
             ) {
                 Column(modifier = Modifier.padding(24.dp)) {
                     Text(
@@ -158,12 +168,20 @@ internal fun RenameDialog(
                     )
                     Spacer(Modifier.height(18.dp))
 
+                    val wellShape = RoundedCornerShape(14.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Well)
-                            .border(1.dp, WellBorder, RoundedCornerShape(14.dp))
+                            .then(
+                                if (isMatteAppearance) {
+                                    Modifier.neumoWell(wellShape)
+                                } else {
+                                    Modifier
+                                        .background(Well, wellShape)
+                                        .border(1.dp, WellBorder, wellShape)
+                                },
+                            )
+                            .clip(wellShape)
                             .padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -237,18 +255,25 @@ private fun RenameAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(16.dp)
+    val background = if (primary) Accent else ThemeSurface
     Surface(
         modifier = modifier
             .height(48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .then(
+                if (isMatteAppearance) {
+                    Modifier.neumoRaised(shape, elevation = 4.dp, color = background)
+                } else Modifier,
+            )
+            .clip(shape)
             .clickable(
                 role = Role.Button,
                 onClick = onClick,
             ),
-        shape = RoundedCornerShape(16.dp),
-        color = if (primary) Accent else ThemeSurface,
-        border = BorderStroke(1.dp, Border),
-        shadowElevation = 3.dp,
+        shape = shape,
+        color = if (isMatteAppearance) Color.Transparent else background,
+        border = if (isMatteAppearance) null else BorderStroke(1.dp, Border),
+        shadowElevation = if (isMatteAppearance) 0.dp else 3.dp,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
